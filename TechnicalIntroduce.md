@@ -199,6 +199,8 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 
 ## 致谢
 
+- 感谢 [@LimitKnow](https://github.com/LimitKnow) 在 [PR #18](https://github.com/Higanoneko/MIPCPlus/pull/18) 中分析局域网互联服务的启动竞态，并提供修复思路和兼容性案例。
+- 感谢 [@xzl0326](https://github.com/xzl0326) 在 [Issue #20](https://github.com/Higanoneko/MIPCPlus/issues/20#issuecomment-7845261581) 中提供手机盘挂载问题的排查线索。
 - [cnbluefire 的 MiDropShellExtForWindows11 及其 Fork](https://github.com/Higanoneko/MiDropShellExtForWindows11/tree/efa8195f3978ce969ed047ddd2a809273c63f15e)提供了旧版小米互传的兼容思路及消息格式。相关说明和 MIT 许可见 [NOTICE](midrop/NOTICE.txt)。
 
 - Coolapk @Na1veMagic 提供了地区伪装的实现思路。

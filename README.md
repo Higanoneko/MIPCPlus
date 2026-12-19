@@ -185,7 +185,8 @@ $version = 'C:\Program Files\MI\XiaomiPCManager\6.0.2.47'
 
 ## 致谢
 
-- 感谢 [LimitKnow 的 PR #18](https://github.com/Higanoneko/MIPCPlus/pull/18) 提供互联启动竞态分析、修复思路及兼容性案例。
+- 感谢 [@LimitKnow](https://github.com/LimitKnow) 在 [PR #18](https://github.com/Higanoneko/MIPCPlus/pull/18) 中分析局域网互联服务的启动竞态，并提供修复思路和兼容性案例。
+- 感谢 [@xzl0326](https://github.com/xzl0326) 在 [Issue #20](https://github.com/Higanoneko/MIPCPlus/issues/20#issuecomment-7845261581) 中提供手机盘挂载问题的排查线索。
 - 感谢 cnbluefire 的 [MiDropShellExtForWindows11](https://github.com/Higanoneko/MiDropShellExtForWindows11) 提供旧版互传兼容方案。相关许可见 [NOTICE](midrop/NOTICE.txt)。
 - [Gosoki / xiaomi-pcmanager-patch](https://github.com/Gosoki/xiaomi-pcmanager-patch) 为 6.0 控制中心和互联地区适配提供了思路。
 - Coolapk @Na1veMagic 提供了地区伪装的实现思路。
