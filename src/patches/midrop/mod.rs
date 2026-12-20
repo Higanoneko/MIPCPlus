@@ -1,7 +1,7 @@
 //! Windows 11 资源管理器和共享面板中的小米互传。客户端仍负责选择设备和传输。
 
 mod client;
-pub use client::{Client, detect_client};
+pub use client::{Client, detect_client, native_menu_registered};
 #[cfg(windows)]
 pub(crate) const LEGACY_NAME: &str = "5f71dad9-3e77-4ada-9fad-12c2e761288f";
 #[cfg(windows)]

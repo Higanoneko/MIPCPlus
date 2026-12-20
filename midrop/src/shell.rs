@@ -1,6 +1,8 @@
 //! Explorer 仅负责获取当前选择，把数据交给普通用户权限的短生命周期进程。
 use crate::selection::Selection;
+use mipcplus::patches::midrop::native_menu_registered;
 use std::{
+    cell::RefCell,
     ffi::{OsString, c_void},
     os::windows::ffi::OsStringExt,
     path::PathBuf,
@@ -21,11 +23,13 @@ use windows::{
                 GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW,
                 GetModuleHandleExW,
             },
-            SystemServices::SFGAO_FILESYSTEM,
+            Ole::{IObjectWithSite, IObjectWithSite_Impl},
+            SystemServices::{SFGAO_FILESYSTEM, SFGAO_FOLDER},
         },
         UI::Shell::{
-            ECS_ENABLED, ECS_HIDDEN, IEnumExplorerCommand, IExplorerCommand, IExplorerCommand_Impl,
-            IShellItemArray, SHStrDupW, SIATTRIBFLAGS_AND, SIGDN_FILESYSPATH,
+            ECS_ENABLED, ECS_HIDDEN, IContextMenu, IEnumExplorerCommand, IExplorerCommand,
+            IExplorerCommand_Impl, IShellItemArray, SHStrDupW, SIATTRIBFLAGS_AND, SIATTRIBFLAGS_OR,
+            SIGDN_FILESYSPATH,
         },
     },
     core::{
@@ -101,7 +105,11 @@ impl IClassFactory_Impl for Factory_Impl {
         if !outer.is_null() {
             return Err(CLASS_E_NOAGGREGATION.into());
         }
-        let command: IExplorerCommand = SendCommand { _live: Live::new() }.into();
+        let command: IExplorerCommand = SendCommand {
+            _live: Live::new(),
+            site: RefCell::default(),
+        }
+        .into();
         unsafe { command.query(iid, out).ok() }
     }
 
@@ -153,9 +161,67 @@ fn selection(items: &IShellItemArray) -> Result<Selection> {
     Selection::from_paths(paths).map_err(|_| E_INVALIDARG.into())
 }
 
-#[implement(IExplorerCommand)]
+#[implement(IExplorerCommand, IObjectWithSite)]
 struct SendCommand {
     _live: Live,
+    // 清单指定 STA。每条命令单独持有宿主，SetSite(NULL) 后立即释放。
+    site: RefCell<Option<IUnknown>>,
+}
+
+impl IObjectWithSite_Impl for SendCommand_Impl {
+    fn SetSite(&self, site: Ref<IUnknown>) -> Result<()> {
+        self.site.replace(site.as_ref().cloned());
+        Ok(())
+    }
+
+    fn GetSite(&self, iid: *const GUID, out: *mut *mut c_void) -> Result<()> {
+        if out.is_null() {
+            return Err(E_POINTER.into());
+        }
+        // SAFETY: 调用方提供输出槽，仅在成功查询指定接口后移交一个 COM 引用。
+        unsafe { out.write(std::ptr::null_mut()) };
+        if iid.is_null() {
+            return Err(E_POINTER.into());
+        }
+        let site = self.site.borrow().clone().ok_or(E_FAIL)?;
+        unsafe { site.query(iid, out).ok() }
+    }
+}
+
+/// 只有传统菜单宿主且原生命令覆盖整个选择时才让位。不能用 fOkToBeSlow 判断菜单类型。
+fn visible(
+    items: &IShellItemArray,
+    site: Option<&IUnknown>,
+    native: impl Fn(bool) -> bool,
+) -> bool {
+    // SAFETY: 仅同步查询当前选择的属性，不枚举路径或启动客户端。
+    let Ok(count) = (unsafe { items.GetCount() }) else {
+        return false;
+    };
+    if count == 0 {
+        return false;
+    }
+    let Ok(common) =
+        (unsafe { items.GetAttributes(SIATTRIBFLAGS_AND, SFGAO_FILESYSTEM | SFGAO_FOLDER) })
+    else {
+        return false;
+    };
+    if !common.contains(SFGAO_FILESYSTEM) {
+        return false;
+    }
+    if !site.is_some_and(|s| s.cast::<IContextMenu>().is_ok()) {
+        return true;
+    }
+    if common.contains(SFGAO_FOLDER) {
+        return !native(true);
+    }
+    if !native(false) {
+        return true;
+    }
+    // 至少有一个文件。混合多选还要求目录也有原生命令；属性未知时保留入口。
+    count > 1
+        && unsafe { items.GetAttributes(SIATTRIBFLAGS_OR, SFGAO_FOLDER) }
+            .map_or(true, |any| any.contains(SFGAO_FOLDER) && !native(true))
 }
 
 impl IExplorerCommand_Impl for SendCommand_Impl {
@@ -184,13 +250,10 @@ impl IExplorerCommand_Impl for SendCommand_Impl {
     }
 
     fn GetState(&self, items: Ref<IShellItemArray>, _: BOOL) -> Result<u32> {
-        // 菜单构建期间不启动客户端、不读取注册表或文件内容。
-        let valid = items.as_ref().is_some_and(|items| unsafe {
-            items.GetCount().is_ok_and(|n| n > 0)
-                && items
-                    .GetAttributes(SIATTRIBFLAGS_AND, SFGAO_FILESYSTEM)
-                    .is_ok_and(|a| a.contains(SFGAO_FILESYSTEM))
-        });
+        let site = self.site.borrow().clone();
+        let valid = items
+            .as_ref()
+            .is_some_and(|items| visible(items, site.as_ref(), native_menu_registered));
         Ok(if valid { ECS_ENABLED } else { ECS_HIDDEN }.0 as u32)
     }
 
@@ -224,7 +287,8 @@ mod tests {
     use super::*;
     use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
     use windows::Win32::UI::Shell::{
-        IShellItem, SHCreateItemFromParsingName, SHCreateShellItemArrayFromShellItem,
+        BHID_SFUIObject, IShellItem, SHCreateItemFromParsingName,
+        SHCreateShellItemArrayFromShellItem,
     };
 
     #[test]
@@ -251,11 +315,26 @@ mod tests {
             let dir = tempfile::tempdir()?;
             let file = dir.path().join("中文 & (test).txt");
             std::fs::write(&file, [])?;
+            let mixed =
+                Selection::from_paths([file.clone(), dir.path().to_owned()])?.shell_items()?;
             for path in [dir.path(), file.as_path()] {
                 let item: IShellItem =
                     SHCreateItemFromParsingName(&HSTRING::from(path.as_os_str()), None)?;
                 let array: IShellItemArray = SHCreateShellItemArrayFromShellItem(&item)?;
                 assert_eq!(command.GetState(&array, false)?, ECS_ENABLED.0 as u32);
+                let menu: IContextMenu = item.BindToHandler(None, &BHID_SFUIObject)?;
+                let classic: IUnknown = menu.cast()?;
+                let other: IUnknown = item.cast()?;
+                let classic = Some(&classic);
+                assert!(!visible(&array, classic, |folder| folder == path.is_dir()));
+                assert!(visible(&array, classic, |folder| folder != path.is_dir()));
+                assert!(visible(&array, None, |_| panic!("无宿主时不查注册表")));
+                assert!(visible(&array, Some(&other), |_| panic!(
+                    "非传统菜单不查注册表"
+                )));
+                assert!(!visible(&mixed, classic, |_| true));
+                assert!(visible(&mixed, classic, |folder| folder));
+                assert!(visible(&mixed, classic, |folder| !folder));
                 // Windows Shell 会把临时目录的 8.3 短名（如 RUNNER~1）展开为长名。
                 let selected = selection(&array)?;
                 let mut items = selected.paths();

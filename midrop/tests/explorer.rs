@@ -33,6 +33,7 @@ fn explorer_dll() -> anyhow::Result<std::path::PathBuf> {
 fn main() -> anyhow::Result<()> {
     use anyhow::{Context, ensure};
     use mipcplus::infra::bytes::find_bytes;
+    use mipcplus::patches::midrop::native_menu_registered;
     use mipcplus_midrop::selection::Selection;
     use std::{
         ffi::c_void,
@@ -52,8 +53,9 @@ fn main() -> anyhow::Result<()> {
                     GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
                     LoadLibraryExW,
                 },
+                Ole::IObjectWithSite,
             },
-            UI::Shell::IExplorerCommand,
+            UI::Shell::{BHID_SFUIObject, ECS_ENABLED, ECS_HIDDEN, IContextMenu, IExplorerCommand},
         },
         core::{GUID, HRESULT, HSTRING, Interface, s},
     };
@@ -124,6 +126,22 @@ fn main() -> anyhow::Result<()> {
             ensure!(array.GetCount()? == 3);
             ensure!(command.GetCanonicalName()? == id);
             ensure!(command.GetState(&array, false)? == 0);
+            // 用真实的传统菜单作为宿主。混合多选只有在小米覆盖两类入口时才让位。
+            let site: IObjectWithSite = command.cast().context("扩展无法识别传统菜单宿主")?;
+            let menu: IContextMenu = array.GetItemAt(0)?.BindToHandler(None, &BHID_SFUIObject)?;
+            site.SetSite(&menu)?;
+            let _: IContextMenu = site.GetSite()?;
+            let expected = if native_menu_registered(false) && native_menu_registered(true) {
+                ECS_HIDDEN
+            } else {
+                ECS_ENABLED
+            };
+            for slow in [false, true] {
+                ensure!(command.GetState(&array, slow)? == expected.0 as u32);
+            }
+            site.SetSite(None)?;
+            ensure!(site.GetSite::<IContextMenu>().is_err());
+            ensure!(command.GetState(&array, true)? == ECS_ENABLED.0 as u32);
             let value = command.GetIcon(&array)?;
             ensure!(!value.is_null());
             let location = std::ffi::OsString::from_wide(value.as_wide());

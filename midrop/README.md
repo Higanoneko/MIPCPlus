@@ -21,6 +21,8 @@ MiPCM 3.0 测试版可直接迁移。工具先注册 MIPCPlus，再确认新包�
 
 「移除入口」只处理本工具添加的 Windows 11 右键菜单和系统分享入口。小米在「显示更多选项」中注册的命令仍由它自己的安装程序管理。
 
+Windows 也会在「显示更多选项」中枚举扩展。扩展通过 `IObjectWithSite` 识别提供 `IContextMenu` 的传统菜单宿主。若小米的 `MiDropExtMenu` 已为选中的文件或目录注册，扩展会在该菜单中隐藏自己的命令。混合多选需要两类注册都可用。缺少原生注册或无法确认时，保留扩展入口。整个过程不改写小米的注册表项。
+
 ## 发送路径
 
 1. [COM 服务器](src/shell.rs) 在系统代理进程中提供 [IExplorerCommand](https://learn.microsoft.com/windows/apps/desktop/modernize/integrate-packaged-app-with-file-explorer)。[应用清单](AppxManifest.xml) 声明文件、目录和 [StorageItems 分享目标](https://learn.microsoft.com/windows/apps/develop/windows-integration/integrate-sharesheet-receive)。菜单构建时不枚举小米进程，不唤起客户端。

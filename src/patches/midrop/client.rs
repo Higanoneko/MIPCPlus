@@ -22,6 +22,34 @@ impl Client {
     pub const COMMAND: &'static str = "{504d69c0-cb52-48df-b5b5-7161829fabc8}";
 }
 
+fn matches_command(key: &str) -> bool {
+    registry::machine_string(key, "ExplorerCommandHandler")
+        .ok()
+        .flatten()
+        .is_some_and(|id| id.eq_ignore_ascii_case(Client::COMMAND))
+}
+
+/// 传统菜单去重只读注册信息，不在资源管理器中查找安装目录或加载小米 DLL。
+pub fn native_menu_registered(directory: bool) -> bool {
+    let key = if directory { FOLDER_MENU } else { FILE_MENU };
+    let no_override = |key, name| matches!(registry::try_get_hkcu_string(key, name), Ok(None));
+    matches_command(key)
+        && no_override(key, "ExplorerCommandHandler")
+        && no_override(SHELL_CLASS, "")
+        && ["LegacyDisable", "ProgrammaticAccessOnly", "Extended"]
+            .into_iter()
+            .all(|name| {
+                no_override(key, name) && matches!(registry::machine_string(key, name), Ok(None))
+            })
+        && registry::machine_string(SHELL_CLASS, "")
+            .ok()
+            .flatten()
+            .as_deref()
+            .and_then(registered_path)
+            .and_then(Path::file_name)
+            .is_some_and(|name| name.eq_ignore_ascii_case("MiDropShellExt.dll"))
+}
+
 fn registered_handler(component: &Path) -> bool {
     let handler = component.join("MiDropShellExt.dll");
     if !handler.is_file() || !matches!(registry::try_get_hkcu_string(SHELL_CLASS, ""), Ok(None)) {
@@ -34,12 +62,7 @@ fn registered_handler(component: &Path) -> bool {
         return false;
     };
     path.trim_matches('"').eq_ignore_ascii_case(expected)
-        && [FILE_MENU, FOLDER_MENU].into_iter().all(|key| {
-            registry::machine_string(key, "ExplorerCommandHandler")
-                .ok()
-                .flatten()
-                .is_some_and(|id| id.eq_ignore_ascii_case(Client::COMMAND))
-        })
+        && [FILE_MENU, FOLDER_MENU].into_iter().all(matches_command)
 }
 
 fn from_version(version: &Path, manager: bool) -> Option<Client> {
@@ -186,6 +209,40 @@ mod tests {
         };
         batch.stage(field, field.read().unwrap(), Some(value.into()));
         batch.commit_with(|| Ok(())).unwrap();
+    }
+
+    #[test]
+    fn classic_menu_only_defers_to_registered_visible_native_verbs() {
+        assert!(!native_menu_registered(false));
+        machine(FILE_MENU, "ExplorerCommandHandler", Client::COMMAND);
+        assert!(!native_menu_registered(false));
+        machine(
+            SHELL_CLASS,
+            "",
+            r#""C:\MI\MiSmartShare\MiDropShellExt.dll""#,
+        );
+        assert!(native_menu_registered(false));
+        assert!(!native_menu_registered(true));
+        machine(FOLDER_MENU, "ExplorerCommandHandler", "another-command");
+        assert!(!native_menu_registered(true));
+        machine(
+            FOLDER_MENU,
+            "ExplorerCommandHandler",
+            &Client::COMMAND.to_uppercase(),
+        );
+        assert!(native_menu_registered(true));
+
+        for flag in ["LegacyDisable", "ProgrammaticAccessOnly", "Extended"] {
+            registry::set_hkcu_string(FILE_MENU, flag, "").unwrap();
+            assert!(!native_menu_registered(false));
+            assert!(native_menu_registered(true));
+            registry::delete_hkcu_value(FILE_MENU, flag).unwrap();
+        }
+        machine(FOLDER_MENU, "LegacyDisable", "");
+        assert!(!native_menu_registered(true));
+        assert!(native_menu_registered(false));
+        registry::set_hkcu_string(SHELL_CLASS, "", "other.dll").unwrap();
+        assert!(!native_menu_registered(false));
     }
 
     #[test]
