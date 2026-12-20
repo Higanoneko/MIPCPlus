@@ -6,7 +6,9 @@
 
 [下载最新版](https://github.com/Higanoneko/MIPCPlus/releases/latest) · [构建状态](https://github.com/Higanoneko/MIPCPlus/actions/workflows/release.yml) · [技术说明](TechnicalIntroduce.md) · [2.0 归档](https://github.com/Higanoneko/MIPCPlus/tree/archive/2.0)
 
-**MIPCPlus 3.0.6 将「手机查看电脑」和「电脑查看手机」分成了两个可单独选择的文件服务选项。** 管家 6.0 的功能解锁不改机型，驱动和性能调整仍随设备显示。启动和刷新状态直接使用 Windows 接口。
+**MIPCPlus 3.0.7 修复了 Windows 传统右键菜单中「使用小米互传发送」重复显示的问题。** 工具箱新增「重置手机配对」，安装时也可以选择让小米电脑管家与独立互联共存。
+
+「手机查看电脑」和「电脑查看手机」可以单独选择。管家 6.0 的功能解锁不改机型，驱动和性能调整仍随设备显示。启动和刷新状态直接使用 Windows 接口。
 
 原项目 `MiPCManager_Patch` 从 3.0 起更名为 MIPCPlus，主线位于 `main`。旧版恢复记录和 `.orig.bak` 备份可继续使用。升级前请阅读[迁移说明](#从-2x-或其他工具迁移)。
 
@@ -96,6 +98,7 @@ $version = 'C:\Program Files\MI\XiaomiPCManager\6.0.2.47'
 - **信任范围**为本地计算机的「受信任的人」，需要管理员权限，影响所有用户。同一证书签名的其他应用也可能受信任。工具只导入内嵌的公钥证书，不从旁边的文件读取证书，也不向根证书库写入。详见[安装说明](midrop/Install.zh-CN.txt)。
 - **添加入口**是单独的操作。确认信任后再点「添加入口」，仅为当前用户注册。未通过签名检查前不释放扩展文件，开启开发者模式也不会跳过检查。后续使用相同签名证书的版本无需重复信任。
 - **移除入口**仅移除工具添加的右键和系统分享入口，保留小米原生菜单和整机证书。若所有用户均不再需要，可在 `certlm.msc` 核对证书后手动移除。工具不会强制重启资源管理器。
+- **更新 MIPCPlus 互传扩展**时，先点「移除入口」，再用 3.0.7 点「添加入口」。只替换主程序不会更新已注册的扩展。同一证书无需重复信任。
 - **从 MiPCM 3.0 测试版升级**时选择「迁移入口」，或运行 `midrop apply`。程序先注册并验证 MIPCPlus 的入口，再移除 MiPCM 的入口。遇到旧包清理失败，可以再次迁移。两版使用同一证书时无需重新信任。
 - **独立版 MiDrop Ext** 由 cnbluefire 开发，和小米自带的 `MiDropShellExt.dll` 分开管理。独立版已注册时，只有「卸载旧版 MiDrop Ext」或 `uninstall msix` 会单独移除它并重启资源管理器。`midrop revert` 只移除 MIPCPlus 和 MiPCM 注册的入口。
 - **客户端兼容**优先使用小米注册的发送命令。旧版缺少该命令时，使用原项目的兼容消息。4.x、5.x、自定义安装位置、PcContinuity 和 HyperConnect 已有路径测试，实际发送仍需对应客户端支持。详见[实现和验证说明](midrop/README.md)。

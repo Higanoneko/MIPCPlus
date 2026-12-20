@@ -1,4 +1,4 @@
-MIPCPlus 3.0.6 · 小米互传  |  Windows 11 x64  |  整合版
+MIPCPlus 3.0.7 · 小米互传  |  Windows 11 x64  |  整合版
 
 扩展已经内嵌在 MIPCPlus_GUI.exe 和 MIPCPlus_CLI.exe 中，任选一个即可。请先安装小米电脑管家或小米互联。
 此版本只为扩展 MSIX 签名，两个主程序自身未签名。证书由项目自行签发，没有公共 CA 背书。
@@ -15,6 +15,8 @@ MIPCPlus 3.0.6 · 小米互传  |  Windows 11 x64  |  整合版
    信任成功不会自动安装扩展。后续使用相同证书的版本无需重复信任。
 
 二、添加小米互传入口
+
+已安装 MIPCPlus 旧版入口的用户，请先选择「移除入口」，再用 3.0.7 选择「添加入口」。已信任同一证书的用户无需重复安装证书。
 
 选择「小米互传 → 添加入口」，或运行 .\MIPCPlus_CLI.exe midrop apply。查看状态可用 .\MIPCPlus_CLI.exe midrop status。
 信任校验通过后才会临时写出 MSIX，交给 Windows 为当前用户注册。无需开发者模式。
