@@ -31,20 +31,20 @@ struct RunningOperation {
 enum Tab {
     Patches,
     Install,
-    Uninstall,
+    Toolbox,
     Log,
 }
 
 impl Tab {
     fn all() -> &'static [Tab] {
-        &[Tab::Patches, Tab::Install, Tab::Uninstall, Tab::Log]
+        &[Tab::Patches, Tab::Install, Tab::Toolbox, Tab::Log]
     }
 
     fn label(self, lang: Lang) -> &'static str {
         match self {
             Tab::Patches => i18n::tr("tui.tab.patches", lang),
             Tab::Install => i18n::tr("tui.tab.install", lang),
-            Tab::Uninstall => i18n::tr("tui.tab.uninstall", lang),
+            Tab::Toolbox => i18n::tr("section.toolbox", lang),
             Tab::Log => i18n::tr("tui.tab.log", lang),
         }
     }
@@ -261,22 +261,24 @@ impl PatchRow {
     }
 }
 
-// ── Uninstall row ────────────────────────────────────────────────
+// ── Toolbox row ────────────────────────────────────────────────
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum UninstallRow {
+enum ToolRow {
+    Pairing,
     Msix,
     Product,
 }
 
-impl UninstallRow {
-    fn all() -> &'static [UninstallRow] {
-        &[UninstallRow::Msix, UninstallRow::Product]
+impl ToolRow {
+    fn all() -> &'static [ToolRow] {
+        &[Self::Pairing, Self::Msix, Self::Product]
     }
 
     fn label(&self, lang: Lang) -> &'static str {
         match self {
-            UninstallRow::Msix => i18n::tr("tui.op.uninstall.msix", lang),
-            UninstallRow::Product => i18n::tr("tui.op.uninstall.product", lang),
+            ToolRow::Pairing => i18n::tr("pairing.reset", lang),
+            ToolRow::Msix => i18n::tr("tui.op.uninstall.msix", lang),
+            ToolRow::Product => i18n::tr("tui.op.uninstall.product", lang),
         }
     }
 }
@@ -304,7 +306,7 @@ pub struct App {
     patch_btn_idx: usize,
     installers: Vec<ops::InstallerCandidate>,
     install_idx: usize,
-    uninstall_idx: usize,
+    tool_idx: usize,
     log_offset: usize,
 
     restart_continuity: bool,
@@ -337,7 +339,7 @@ impl App {
             control_menu: None,
             installers: Vec::new(),
             install_idx: 0,
-            uninstall_idx: 0,
+            tool_idx: 0,
             log_offset: 0,
             restart_continuity: true,
             logon_guard: true,
@@ -437,7 +439,7 @@ impl App {
 
         match self.tab {
             Tab::Patches => self.handle_patches_key(code),
-            Tab::Uninstall => self.handle_uninstall_key(code),
+            Tab::Toolbox => self.handle_toolbox_key(code),
             Tab::Log => self.handle_log_key(code),
             Tab::Install => self.handle_install_key(code),
         }
@@ -488,11 +490,13 @@ impl App {
         match code {
             KeyCode::Char('y') | KeyCode::Char('Y') if self.confirmation_visible => {
                 if let Some(plan) = self.confirm_mode.take() {
+                    let lang = self.lang;
                     let key = match plan {
+                        Confirmation::Pairing(_) => "pairing.reset",
                         Confirmation::Uninstall(_) => "tui.op.uninstall.product",
                         Confirmation::Trust(_) => "op.midrop.trust",
                     };
-                    self.start_operation(i18n::tr(key, self.lang).into(), move || plan.execute());
+                    self.start_operation(i18n::tr(key, lang).into(), move || plan.execute(lang));
                 }
             }
             KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
@@ -553,24 +557,40 @@ impl App {
         }
     }
 
-    fn handle_uninstall_key(&mut self, code: KeyCode) {
+    fn handle_toolbox_key(&mut self, code: KeyCode) {
         match code {
             KeyCode::Up => {
-                if self.uninstall_idx > 0 {
-                    self.uninstall_idx -= 1;
+                if self.tool_idx > 0 {
+                    self.tool_idx -= 1;
                 }
             }
             KeyCode::Down => {
-                if self.uninstall_idx < UninstallRow::all().len() - 1 {
-                    self.uninstall_idx += 1;
+                if self.tool_idx < ToolRow::all().len() - 1 {
+                    self.tool_idx += 1;
                 }
             }
-            KeyCode::Enter => match UninstallRow::all()[self.uninstall_idx] {
-                UninstallRow::Msix => {
+            KeyCode::Enter => match ToolRow::all()[self.tool_idx] {
+                ToolRow::Pairing => match ops::prepare_pairing_reset() {
+                    Ok(Some(plan)) => {
+                        self.confirmation_visible = false;
+                        self.confirm_mode = Some(Confirmation::Pairing(plan));
+                    }
+                    result => {
+                        self.log.push(match result {
+                            Err(error) => {
+                                format!("{} · {error:#}", i18n::tr("pairing.reset", self.lang))
+                            }
+                            _ => i18n::tr("pairing.empty", self.lang).into(),
+                        });
+                        self.log_offset = 0;
+                        self.tab = Tab::Log;
+                    }
+                },
+                ToolRow::Msix => {
                     let label = i18n::tr("tui.op.uninstall.msix", self.lang).to_string();
                     self.start_operation(label, || ops::uninstall_msix(false));
                 }
-                UninstallRow::Product => match ops::prepare_uninstall_product() {
+                ToolRow::Product => match ops::prepare_uninstall_product() {
                     Ok(plan) => {
                         self.confirmation_visible = false;
                         self.confirm_mode = Some(Confirmation::Uninstall(plan));
@@ -816,7 +836,7 @@ impl App {
         match self.tab {
             Tab::Patches => self.render_patches(f, chunks[2]),
             Tab::Install => self.render_install(f, chunks[2]),
-            Tab::Uninstall => self.render_uninstall(f, chunks[2]),
+            Tab::Toolbox => self.render_toolbox(f, chunks[2]),
             Tab::Log => widgets::draw_log(
                 f,
                 chunks[2],
@@ -1127,17 +1147,17 @@ impl App {
         );
     }
 
-    fn render_uninstall(&self, f: &mut Frame, area: Rect) {
-        let block = widgets::draw_content_block(i18n::tr("section.uninstall", self.lang), true);
+    fn render_toolbox(&self, f: &mut Frame, area: Rect) {
+        let block = widgets::draw_content_block(i18n::tr("section.toolbox", self.lang), true);
         let inner = block.inner(area);
         f.render_widget(block, area);
 
         let lang = self.lang;
-        let items: Vec<ListItem> = UninstallRow::all()
+        let items: Vec<ListItem> = ToolRow::all()
             .iter()
             .enumerate()
             .map(|(i, row)| {
-                let is_sel = i == self.uninstall_idx;
+                let is_sel = i == self.tool_idx;
                 let style = if is_sel {
                     theme::item_selected()
                 } else {
@@ -1145,8 +1165,9 @@ impl App {
                 };
                 let marker = if is_sel { "▸" } else { " " };
                 let desc = match row {
-                    UninstallRow::Msix => i18n::tr("tui.uninstall.msix.desc", lang),
-                    UninstallRow::Product => i18n::tr("tui.uninstall.product.desc", lang),
+                    ToolRow::Pairing => i18n::tr("pairing.hint", lang),
+                    ToolRow::Msix => i18n::tr("tui.uninstall.msix.desc", lang),
+                    ToolRow::Product => i18n::tr("tui.uninstall.product.desc", lang),
                 };
                 ListItem::new(vec![
                     Line::from(Span::styled(format!("{marker} {}", row.label(lang)), style)),
@@ -1171,7 +1192,7 @@ impl App {
             match self.tab {
                 Tab::Patches => i18n::tr("tui.shortcuts.patches", lang),
                 Tab::Install => i18n::tr("tui.shortcuts.install", lang),
-                Tab::Uninstall => i18n::tr("tui.shortcuts.uninstall", lang),
+                Tab::Toolbox => i18n::tr("tui.shortcuts.toolbox", lang),
                 Tab::Log => i18n::tr("tui.shortcuts.log", lang),
             }
         };
@@ -1198,6 +1219,28 @@ impl Drop for App {
 mod tests {
     use super::*;
     use ratatui::{Terminal, backend::TestBackend};
+
+    #[test]
+    fn toolbox_has_a_pairing_entry_independent_of_detected_client() {
+        for lang in [Lang::Zh, Lang::En] {
+            let mut app = App::new(lang, ops::InstallationStatus::default);
+            app.handle_key(KeyCode::Tab);
+            app.handle_key(KeyCode::Tab);
+            assert!(app.tab == Tab::Toolbox && ToolRow::all()[app.tool_idx] == ToolRow::Pairing);
+            let mut terminal = Terminal::new(TestBackend::new(112, 24)).unwrap();
+            terminal.draw(|frame| app.render(frame)).unwrap();
+            let rendered = screen_text(&terminal).replace(' ', "");
+            for label in [
+                "section.toolbox",
+                "pairing.reset",
+                "tui.op.uninstall.product",
+            ] {
+                assert!(rendered.contains(&i18n::tr(label, lang).replace(' ', "")));
+            }
+            app.handle_key(KeyCode::Down);
+            assert!(ToolRow::all()[app.tool_idx] == ToolRow::Msix);
+        }
+    }
 
     #[test]
     fn missing_midrop_payload_keeps_reason_visible_without_an_action() {

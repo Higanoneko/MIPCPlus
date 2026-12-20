@@ -292,7 +292,9 @@ impl UninstallPlan {
 
     fn from_roots(manager: Option<&Path>, continuity: Option<&Path>) -> Result<Self> {
         let (product, version) = match (manager, continuity) {
-            (Some(_), Some(_)) => bail!("同时检测到小米电脑管家和小米互联，请逐一卸载。"),
+            (Some(_), Some(_)) => bail!(
+                "同时检测到小米电脑管家和小米互联。为保留共享服务，请在 Windows「已安装的应用」中选择要卸载的产品。"
+            ),
             (Some(root), None) => (Product::Manager, crate::install::manager_version_dir(root)?),
             (None, Some(root)) => (
                 Product::Continuity,

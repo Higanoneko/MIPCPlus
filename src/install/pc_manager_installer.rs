@@ -35,7 +35,8 @@ impl InstallerKind {
 pub fn classify_installer_filename(name: &str) -> Option<InstallerKind> {
     let lower = name.to_ascii_lowercase();
     let stem = lower.strip_suffix(".exe")?;
-    if stem.contains("小米互联") || stem.contains("hyperconnect") {
+    if stem.contains("小米互联") || stem.contains("hyperconnect") || stem.contains("pccontinuity")
+    {
         Some(InstallerKind::PcContinuity)
     } else if stem.contains("xiaomipcmanager") {
         Some(InstallerKind::XiaomiPcManager)
@@ -120,6 +121,10 @@ mod tests {
         );
         assert_eq!(
             classify_installer_filename("小米互联.exe"),
+            Some(InstallerKind::PcContinuity)
+        );
+        assert_eq!(
+            classify_installer_filename("MiPcContinuity_Setup.EXE"),
             Some(InstallerKind::PcContinuity)
         );
         // 新版 HyperConnect 2.0 安装包（英文命名）。

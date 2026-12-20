@@ -355,6 +355,26 @@ fn renders_version_specific_actions_and_serializes_background_work() {
         app.invoke_cancel_operation();
         assert!(!app.get_show_confirm());
         assert!(app.get_confirm_desc().is_empty());
+        app.set_confirm_kind(ConfirmKind::Pairing);
+        app.set_confirm_desc(
+            format!(
+                "{}\n\n{}",
+                i18n::tr("pairing.summary", lang).replace("{count}", "2"),
+                i18n::tr("pairing.warning", lang)
+            )
+            .into(),
+        );
+        app.set_show_confirm(true);
+        snapshot(&app, &format!("pairing-{name}"));
+        app.window().dispatch_event(WindowEvent::KeyPressed {
+            text: escape.into(),
+        });
+        app.window().dispatch_event(WindowEvent::KeyReleased {
+            text: escape.into(),
+        });
+        assert!(!app.get_show_confirm() && app.get_confirm_desc().is_empty());
+        app.invoke_confirm_operation();
+        assert!(!app.get_busy());
         app.set_restart_continuity(false);
         app.set_logon_guard(false);
         features.midrop = ops::MiDropSupport::Migrate;
@@ -425,7 +445,7 @@ fn renders_version_specific_actions_and_serializes_background_work() {
         #[cfg(midrop_self_signed)]
         if let Some(plan) = ops::prepare_midrop_trust().unwrap() {
             app.invoke_run_midrop();
-            assert!(app.get_show_confirm() && app.get_confirm_trust());
+            assert!(app.get_show_confirm() && app.get_confirm_kind() == ConfirmKind::Trust);
             assert_eq!(app.get_confirm_desc().as_str(), plan.description(lang));
             assert!(app.get_confirm_desc().contains("SHA-256"));
             assert!(!app.get_busy());
@@ -456,6 +476,12 @@ fn renders_version_specific_actions_and_serializes_background_work() {
         app.set_path_input("".into());
         app.set_xiaoai_path_input("".into());
         snapshot(&app, &format!("standalone-{name}"));
+        app.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(width as f32 - 100., 555.),
+            delta_x: 0.,
+            delta_y: -1000.,
+        });
+        snapshot(&app, &format!("toolbox-{name}"));
         show_status(&app, ops::InstallationStatus::default());
         assert!(!app.get_continuity_available());
         assert!(!app.get_midrop_visible());

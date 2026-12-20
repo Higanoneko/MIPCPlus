@@ -11,6 +11,8 @@ import {
 
 import "MiSans-Regular.ttf";
 
+export enum ConfirmKind { uninstall, trust, pairing }
+
 export struct ControlChoice {
     key: string,
     settings: bool,
@@ -52,7 +54,8 @@ export component AppWindow inherits Window {
     in-out property <bool> camera-supported: false;
     in-out property <bool> show-confirm: false;
     in-out property <string> confirm-desc;
-    in property <bool> confirm-trust;
+    in property <ConfirmKind> confirm-kind;
+    private property <bool> is-uninstall: root.confirm-kind == ConfirmKind.uninstall;
     in-out property <string> url-input;
     in-out property <int> manager-choice: 0;
     in-out property <int> xiaoai-choice: 0;
@@ -120,6 +123,7 @@ export component AppWindow inherits Window {
     callback start-xiaoai-install(string);
     callback uninstall-msix();
     callback request-uninstall();
+    callback request-pairing-reset();
     callback confirm-operation();
     callback cancel-operation();
     callback clear-log();
@@ -745,13 +749,20 @@ export component AppWindow inherits Window {
                             padding-bottom: 10px;
                             spacing: 8px;
                             Text {
-                                text: root.tr("section.uninstall");
+                                text: root.tr("section.toolbox");
                                 font-weight: 700;
                                 font-size: 16px;
                             }
 
                             HorizontalLayout {
                                 spacing: 6px;
+                                Button {
+                                    enabled: !root.busy;
+                                    height: 30px;
+                                    text: root.tr("pairing.reset");
+                                    clicked => { root.request-pairing-reset(); }
+                                }
+
                                 Button {
                                     enabled: !root.busy;
                                     height: 30px;
@@ -887,6 +898,16 @@ export component AppWindow inherits Window {
         width: 100%;
         height: 100%;
         background: #00000080;
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.cancel-operation();
+                    return accept;
+                }
+                return reject;
+            }
+        }
         TouchArea {
             width: 100%;
             height: 100%;
@@ -910,7 +931,9 @@ export component AppWindow inherits Window {
                         padding: 20px;
                         spacing: 16px;
                         Text {
-                            text: root.confirm-trust ? root.tr("op.midrop.trust") : root.tr("section.confirm.uninstall");
+                            text: root.is-uninstall ? root.tr("section.confirm.uninstall")
+                                : root.confirm-kind == ConfirmKind.pairing ? root.tr("pairing.reset")
+                                : root.tr("op.midrop.trust");
                             font-size: 16px;
                             font-weight: 700;
                         }
@@ -919,7 +942,7 @@ export component AppWindow inherits Window {
                             text: root.confirm-desc;
                             font-size: 16px;
                             wrap: word-wrap;
-                            max-width: root.confirm-trust ? 550px : root.width - 120px;
+                            max-width: root.is-uninstall ? root.width - 120px : 550px;
                         }
 
                         HorizontalLayout {
@@ -929,15 +952,17 @@ export component AppWindow inherits Window {
                                 enabled: !root.busy;
                                 height: 30px;
                                 text: root.tr("btn.cancel");
-                                primary: root.confirm-trust;
+                                primary: !root.is-uninstall;
                                 clicked => { root.cancel-operation(); }
                             }
 
                             Button {
                                 enabled: !root.busy;
                                 height: 30px;
-                                text: root.confirm-trust ? root.tr("btn.midrop.trust.confirm") : root.tr("btn.confirm");
-                                primary: !root.confirm-trust;
+                                text: root.is-uninstall ? root.tr("btn.confirm")
+                                    : root.confirm-kind == ConfirmKind.pairing ? root.tr("pairing.confirm")
+                                    : root.tr("btn.midrop.trust.confirm");
+                                primary: root.is-uninstall;
                                 clicked => { root.confirm-operation(); }
                             }
                         }

@@ -25,6 +25,12 @@ struct Cli {
 enum Command {
     /// 查看安装信息与补丁状态
     Status,
+    /// 清理当前用户的手机配对记录，执行前需手动确认
+    ResetPairing {
+        /// 只显示配对记录数量，不清理
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Windows 11 的小米互传右键菜单与系统分享入口
     Midrop {
         #[command(subcommand)]
@@ -322,6 +328,7 @@ fn main() {
         cli.command,
         Some(
             Command::Status
+                | Command::ResetPairing { .. }
                 | Command::Midrop {
                     action: MidropAction::Status
                 }
@@ -387,6 +394,27 @@ fn run(cmd: Command, lang: i18n::Lang) -> Result<()> {
     match cmd {
         Command::Status => {
             print_log(ops::status_lines());
+            Ok(())
+        }
+        Command::ResetPairing { dry_run } => {
+            use std::io::IsTerminal;
+            let Some(plan) = ops::prepare_pairing_reset()? else {
+                println!("{}", i18n::tr("pairing.empty", lang));
+                return Ok(());
+            };
+            if dry_run {
+                println!("{}", plan.summary(lang));
+                return Ok(());
+            }
+            if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+                bail!("{}", i18n::tr("pairing.interactive", lang));
+            }
+            println!("{}", plan.description(lang));
+            if !prompt(i18n::tr("pairing.prompt", lang))?.eq_ignore_ascii_case("y") {
+                println!("{}", i18n::tr("pairing.cancelled", lang));
+                return Ok(());
+            }
+            print_log(plan.execute(lang)?);
             Ok(())
         }
         Command::Midrop { action } => {
@@ -759,6 +787,19 @@ mod install_routing_tests {
                 action: UninstallAction::Msix
             })
         ));
+    }
+
+    #[test]
+    fn pairing_reset_preview_is_explicit_and_cannot_skip_confirmation() {
+        for (extra, preview) in [(vec![], false), (vec!["--dry-run"], true)] {
+            let cli =
+                Cli::try_parse_from(["MIPCPlus_CLI", "reset-pairing"].into_iter().chain(extra))
+                    .unwrap();
+            assert!(
+                matches!(cli.command, Some(Command::ResetPairing { dry_run }) if dry_run == preview)
+            );
+        }
+        assert!(Cli::try_parse_from(["MIPCPlus_CLI", "reset-pairing", "--yes"]).is_err());
     }
 
     #[test]

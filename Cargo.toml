@@ -61,7 +61,7 @@ windows = { version = "0.62", features = [
     "Win32_System_WinRT",
     "Win32_UI_Shell",
 ] }
-winreg = "0.56"
+winreg = { version = "0.56", features = ["transactions"] }
 sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
@@ -75,6 +75,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
+    "Win32_System_Registry",
     "Win32_System_Rpc",
     "Win32_System_Services",
     "Win32_System_Threading",

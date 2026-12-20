@@ -1,5 +1,5 @@
 use super::*;
-use crate::install::{self, pc_manager_installer};
+use crate::install;
 use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -82,35 +82,6 @@ fn manager_rejects_xiaoai_before_preparing_the_directory() {
     let error = install_from_path(&path).unwrap_err();
     assert!(error.to_string().contains("超级小爱"));
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
-}
-
-#[test]
-fn install_gating_rejects_coexisting_products() {
-    use pc_manager_installer::InstallerKind;
-    let manager_root = Path::new(r"C:\Program Files\MI\XiaomiPCManager");
-    let continuity_root = Path::new(r"C:\Program Files\MI\PcContinuity");
-
-    // 全新环境：两种产品都可安装。
-    assert!(ensure_install_allowed(InstallerKind::XiaomiPcManager, None, None).is_ok());
-    assert!(ensure_install_allowed(InstallerKind::PcContinuity, None, None).is_ok());
-
-    // 已装小米互联：可继续安装/升级小米互联，但不允许再装小米电脑管家。
-    assert!(
-        ensure_install_allowed(InstallerKind::PcContinuity, None, Some(continuity_root)).is_ok()
-    );
-    let error = ensure_install_allowed(InstallerKind::XiaomiPcManager, None, Some(continuity_root))
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("已安装小米互联"));
-
-    // 已装小米电脑管家：可继续安装/升级，但不允许再装小米互联。
-    assert!(
-        ensure_install_allowed(InstallerKind::XiaomiPcManager, Some(manager_root), None).is_ok()
-    );
-    let error = ensure_install_allowed(InstallerKind::PcContinuity, Some(manager_root), None)
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("已安装小米电脑管家"));
 }
 
 #[test]

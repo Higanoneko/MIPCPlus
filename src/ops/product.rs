@@ -130,7 +130,7 @@ pub fn download_and_install_xiaoai(url: &str) -> Result<Vec<String>> {
     Ok(log)
 }
 
-/// 根据所选安装包安装小米电脑管家 / 小米互联：自动识别产品、校验共存、启动安装。
+/// 根据所选安装包安装小米电脑管家 / 小米互联：按安装包识别产品，允许两个客户端共存。
 ///
 /// 安装器退出后只读取当前版本。返回零或发现现有目录均不能证明本次安装完成。
 pub fn install_from_path(installer: &Path) -> Result<Vec<String>> {
@@ -156,7 +156,6 @@ fn install_manager(installer: &Path) -> Result<Vec<String>> {
             "continuity_root": continuity_root.as_deref().map(Path::to_string_lossy),
         }),
     );
-    ensure_install_allowed(kind, manager_root.as_deref(), continuity_root.as_deref())?;
     diagnostics::record(
         "install.launch",
         json!({"family": InstallerFamily::Manager}),
@@ -168,16 +167,11 @@ fn install_manager(installer: &Path) -> Result<Vec<String>> {
     #[cfg(not(windows))]
     let exit_code = None;
     // 安装可能被取消或转交给其他服务。重新探测版本，不能据此改动已有运行目录。
-    let detected = match kind {
-        pc_manager_installer::InstallerKind::XiaomiPcManager => install::find_install_root()
-            .as_deref()
-            .map(install::manager_version_dir)
-            .transpose(),
-        pc_manager_installer::InstallerKind::PcContinuity => install::find_pc_continuity_root()
-            .as_deref()
-            .map(install::latest_version_dir)
-            .transpose(),
-    };
+    let detected = installed_version(
+        kind,
+        install::find_install_root().as_deref(),
+        install::find_pc_continuity_root().as_deref(),
+    );
     Ok(vec![
         format!(
             "{}安装器已退出：{} (PID {pid})",
@@ -191,6 +185,20 @@ fn install_manager(installer: &Path) -> Result<Vec<String>> {
             devicelist::default_code()
         ),
     ])
+}
+
+/// 共存时只报告本次安装包对应的版本，不用另一产品的目录兜底。
+fn installed_version(
+    kind: pc_manager_installer::InstallerKind,
+    manager: Option<&Path>,
+    continuity: Option<&Path>,
+) -> Result<Option<PathBuf>> {
+    use pc_manager_installer::InstallerKind;
+    match kind {
+        InstallerKind::XiaomiPcManager => manager.map(install::manager_version_dir),
+        InstallerKind::PcContinuity => continuity.map(install::latest_version_dir),
+    }
+    .transpose()
 }
 
 fn describe_install_result(exit_code: Option<u32>, detected: Result<Option<PathBuf>>) -> String {
@@ -251,37 +259,39 @@ fn install_xiaoai(installer: &Path) -> Result<Vec<String>> {
     Ok(log)
 }
 
-/// 校验所选安装包所属产品能否安装：两个产品不允许同时安装。
-pub fn ensure_install_allowed(
-    kind: pc_manager_installer::InstallerKind,
-    manager_root: Option<&Path>,
-    continuity_root: Option<&Path>,
-) -> Result<()> {
-    use pc_manager_installer::InstallerKind;
-    match kind {
-        InstallerKind::XiaomiPcManager => {
-            if let Some(root) = continuity_root {
-                bail!(
-                    "已安装小米互联 / 互联互通（{}），官方不支持与小米电脑管家同时安装",
-                    root.display()
-                );
-            }
-        }
-        InstallerKind::PcContinuity => {
-            if let Some(root) = manager_root {
-                bail!(
-                    "已安装小米电脑管家（{}），不支持与小米互联 / 互联互通同时安装",
-                    root.display()
-                );
-            }
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coexisting_clients_report_only_the_selected_installer_target() {
+        let tmp = tempfile::tempdir().unwrap();
+        let manager = tmp.path().join("XiaomiPCManager");
+        let standalone = tmp.path().join("HyperConnect");
+        let full = manager.join("6.0.2.47");
+        let lite = standalone.join("2.0.1.0");
+        std::fs::create_dir_all(&full).unwrap();
+        std::fs::create_dir_all(&lite).unwrap();
+        for (file, expected, other_manager, other_standalone) in [
+            (
+                "XiaomiPCManager.exe",
+                full,
+                None,
+                Some(standalone.as_path()),
+            ),
+            ("HyperConnect.exe", lite, Some(manager.as_path()), None),
+        ] {
+            let kind = pc_manager_installer::classify_installer(Path::new(file));
+            assert_eq!(
+                installed_version(kind, Some(&manager), Some(&standalone)).unwrap(),
+                Some(expected)
+            );
+            assert_eq!(
+                installed_version(kind, other_manager, other_standalone).unwrap(),
+                None
+            );
+        }
+    }
 
     #[test]
     fn existing_directory_does_not_prove_an_install_succeeded() {

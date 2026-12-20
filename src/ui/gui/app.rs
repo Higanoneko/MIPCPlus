@@ -464,7 +464,7 @@ fn setup_callbacks(app: &AppWindow, lang: i18n::Lang) {
                 Ok(Some(plan)) => {
                     let plan = Confirmation::Trust(plan);
                     app.set_confirm_desc(plan.description(lang).into());
-                    app.set_confirm_trust(true);
+                    app.set_confirm_kind(ConfirmKind::Trust);
                     pending.set(Some(plan));
                     app.set_show_confirm(true);
                 }
@@ -480,6 +480,32 @@ fn setup_callbacks(app: &AppWindow, lang: i18n::Lang) {
             }
         }
     });
+    app.on_request_pairing_reset({
+        let app_weak = app_weak.clone();
+        let pending = Rc::clone(&pending);
+        move || {
+            let app = app_weak.unwrap();
+            if app.get_busy() || app.get_show_confirm() || app.get_show_controls() {
+                return;
+            }
+            let label = i18n::tr("pairing.reset", lang);
+            match ops::prepare_pairing_reset() {
+                Ok(Some(plan)) => {
+                    let plan = Confirmation::Pairing(plan);
+                    app.set_confirm_kind(ConfirmKind::Pairing);
+                    app.set_confirm_desc(plan.description(lang).into());
+                    pending.set(Some(plan));
+                    app.set_show_confirm(true);
+                }
+                Ok(None) => append_log(
+                    &app,
+                    label,
+                    Ok(vec![i18n::tr("pairing.empty", lang).into()]),
+                ),
+                Err(error) => append_log(&app, label, Err(error)),
+            }
+        }
+    });
     app.on_request_uninstall({
         let app_weak = app_weak.clone();
         let pending = Rc::clone(&pending);
@@ -491,7 +517,7 @@ fn setup_callbacks(app: &AppWindow, lang: i18n::Lang) {
             match ops::prepare_uninstall_product() {
                 Ok(plan) => {
                     let plan = Confirmation::Uninstall(plan);
-                    app.set_confirm_trust(false);
+                    app.set_confirm_kind(ConfirmKind::Uninstall);
                     app.set_confirm_desc(plan.description(lang).into());
                     pending.set(Some(plan));
                     app.set_show_confirm(true);
@@ -511,13 +537,14 @@ fn setup_callbacks(app: &AppWindow, lang: i18n::Lang) {
             }
             let Some(plan) = pending.take() else { return };
             let key = match plan {
+                Confirmation::Pairing(_) => "pairing.reset",
                 Confirmation::Uninstall(_) => "gui.op.uninstall.product",
                 Confirmation::Trust(_) => "op.midrop.trust",
             };
             app.set_show_confirm(false);
-            app.set_confirm_trust(false);
+            app.set_confirm_kind(ConfirmKind::Uninstall);
             app.set_confirm_desc("".into());
-            run_patch(&app, i18n::tr(key, lang), move || plan.execute());
+            run_patch(&app, i18n::tr(key, lang), move || plan.execute(lang));
         }
     });
 
@@ -526,7 +553,7 @@ fn setup_callbacks(app: &AppWindow, lang: i18n::Lang) {
         move || {
             let app = app_weak.unwrap();
             pending.set(None);
-            app.set_confirm_trust(false);
+            app.set_confirm_kind(ConfirmKind::Uninstall);
             app.set_show_confirm(false);
             app.set_confirm_desc("".into());
         }

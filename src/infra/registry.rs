@@ -1,7 +1,37 @@
-//! 字符串注册表值。只有键或值确实缺失时返回 None，保留权限、类型等错误。
+//! 字符串注册表值和按名称选择的删除事务。缺失、权限错误与类型错误分别处理。
 //! 单元测试统一走线程隔离的内存实现，绝不读写当前用户的真实配置。
 
 use anyhow::{Context, Result};
+
+/// 只保留符合条件的名称与键的修改时间。避免读取、显示或序列化值数据。
+#[derive(Default, PartialEq, Eq)]
+pub(crate) struct ValueNames {
+    names: Vec<String>,
+    revision: u64,
+}
+
+impl ValueNames {
+    pub(crate) fn len(&self) -> usize {
+        self.names.len()
+    }
+
+    fn check(&self, current: &Self) -> Result<()> {
+        anyhow::ensure!(self == current, "确认后注册表记录有变化，请重新检查");
+        Ok(())
+    }
+}
+
+pub(crate) fn hkcu_value_names(key: &str, matches: fn(&str) -> bool) -> Result<ValueNames> {
+    backend::names(key, matches).context("无法枚举当前用户的注册表值名")
+}
+
+pub(crate) fn remove_hkcu_values(
+    key: &str,
+    matches: fn(&str) -> bool,
+    expected: &ValueNames,
+) -> Result<()> {
+    backend::remove(key, matches, expected).context("未能提交清理操作")
+}
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub(crate) enum Hive {
@@ -32,6 +62,67 @@ mod backend {
         }
     }
 
+    fn selected(key: &RegKey, matches: fn(&str) -> bool) -> Result<ValueNames> {
+        use std::ptr::null_mut;
+        use windows_sys::Win32::System::Registry::RegEnumValueW;
+
+        let info = key.query_info()?;
+        let time = &info.last_write_time;
+        let revision = (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+        let mut buf = vec![0u16; info.max_value_name_len as usize + 1];
+        let mut names = Vec::new();
+        for index in 0..info.values {
+            let mut len = buf.len() as u32;
+            // SAFETY: 持有已打开的键，长度以 UTF-16 单元计。数据与类型输出均为空。
+            let status = unsafe {
+                RegEnumValueW(
+                    key.raw_handle(),
+                    index,
+                    buf.as_mut_ptr(),
+                    &mut len,
+                    null_mut(),
+                    null_mut(),
+                    null_mut(),
+                    null_mut(),
+                )
+            };
+            if status != 0 {
+                return Err(std::io::Error::from_raw_os_error(status as i32).into());
+            }
+            let name = String::from_utf16(&buf[..len as usize])?;
+            if matches(&name) {
+                names.push(name);
+            }
+        }
+        names.sort_unstable();
+        Ok(ValueNames { names, revision })
+    }
+
+    pub(super) fn names(path: &str, matches: fn(&str) -> bool) -> Result<ValueNames> {
+        let key = optional(root(Hive::CurrentUser).open_subkey_with_flags(path, KEY_QUERY_VALUE))?;
+        key.map_or_else(|| Ok(ValueNames::default()), |key| selected(&key, matches))
+    }
+
+    pub(super) fn remove(
+        path: &str,
+        matches: fn(&str) -> bool,
+        expected: &ValueNames,
+    ) -> Result<()> {
+        let tx = winreg::transaction::Transaction::new()?;
+        let key = root(Hive::CurrentUser).open_subkey_transacted_with_flags(
+            path,
+            &tx,
+            KEY_QUERY_VALUE | KEY_SET_VALUE,
+        )?;
+        expected.check(&selected(&key, matches)?)?;
+        for name in &expected.names {
+            key.delete_value(name)?;
+        }
+        drop(key);
+        tx.commit()?;
+        Ok(())
+    }
+
     pub(super) fn read(hive: Hive, key: &str, name: &str) -> Result<Option<String>> {
         let Some(key) = optional(root(hive).open_subkey_with_flags(key, KEY_QUERY_VALUE))? else {
             return Ok(None);
@@ -60,6 +151,12 @@ mod backend {
 #[cfg(all(not(windows), not(test)))]
 mod backend {
     use super::*;
+    pub(super) fn names(_: &str, _: fn(&str) -> bool) -> Result<ValueNames> {
+        anyhow::bail!("仅支持 Windows")
+    }
+    pub(super) fn remove(_: &str, _: fn(&str) -> bool, _: &ValueNames) -> Result<()> {
+        anyhow::bail!("仅支持 Windows")
+    }
     pub(super) fn read(_: Hive, _: &str, _: &str) -> Result<Option<String>> {
         Ok(None)
     }
@@ -185,6 +282,35 @@ mod backend {
     thread_local! {
         pub(super) static FAIL_ON: std::cell::Cell<Option<Hive>> = const { std::cell::Cell::new(None) };
         static VALUES: RefCell<Entries> = RefCell::default();
+        static REVISION: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
+
+    pub(super) fn names(path: &str, matches: fn(&str) -> bool) -> Result<ValueNames> {
+        let mut names: Vec<_> = VALUES.with_borrow(|map| {
+            map.keys()
+                .filter(|(hive, key, name)| {
+                    *hive == Hive::CurrentUser && key == path && matches(name)
+                })
+                .map(|(_, _, name)| name.clone())
+                .collect()
+        });
+        names.sort_unstable();
+        Ok(ValueNames {
+            names,
+            revision: REVISION.get(),
+        })
+    }
+
+    pub(super) fn remove(
+        path: &str,
+        matches: fn(&str) -> bool,
+        expected: &ValueNames,
+    ) -> Result<()> {
+        expected.check(&names(path, matches)?)?;
+        for name in &expected.names {
+            write(Hive::CurrentUser, path, name, None)?;
+        }
+        Ok(())
     }
 
     pub(super) fn read(hive: Hive, key: &str, name: &str) -> Result<Option<String>> {
@@ -203,6 +329,7 @@ mod backend {
                 None => map.remove(&id),
             }
         });
+        REVISION.set(REVISION.get() + 1);
         Ok(())
     }
 }
