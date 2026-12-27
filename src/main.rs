@@ -36,6 +36,11 @@ enum Command {
         #[command(subcommand)]
         action: MidropAction,
     },
+    /// 管家 6.0 互传接收后缀（应用后可执行文件和脚本将保留原名）
+    IncomingExt {
+        #[command(subcommand)]
+        action: IncomingAction,
+    },
     /// 6.0 控制中心、设置页和文件服务（不修改机型，驱动与性能调整随设备显示）
     ControlCenter {
         #[command(subcommand)]
@@ -108,6 +113,30 @@ enum MidropAction {
     Apply,
     /// 移除 MIPCPlus 和 MiPCM 的入口，保留小米原生菜单和独立版 MiDrop Ext
     Revert,
+}
+
+#[derive(Subcommand)]
+enum IncomingAction {
+    /// 只读检查两个互传组件及原始备份
+    Status {
+        /// 管家 6.0 版本目录或 MiSmartShare 子目录
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    /// 保留接收文件的原始扩展名，请确认来源后再打开
+    Apply(IncomingOptions),
+    /// 从原始备份恢复接收时追加 .1 的行为
+    Revert(IncomingOptions),
+}
+
+#[derive(clap::Args)]
+struct IncomingOptions {
+    /// 管家 6.0 版本目录或 MiSmartShare 子目录
+    #[arg(long)]
+    dir: Option<PathBuf>,
+    /// 跳过自动关闭相关进程
+    #[arg(long)]
+    no_kill: bool,
 }
 
 #[derive(Subcommand)]
@@ -332,6 +361,9 @@ fn main() {
                 | Command::Midrop {
                     action: MidropAction::Status
                 }
+                | Command::IncomingExt {
+                    action: IncomingAction::Status { .. }
+                }
                 | Command::Continuity {
                     action: ContinuityAction::Status { .. }
                 }
@@ -423,6 +455,18 @@ fn run(cmd: Command, lang: i18n::Lang) -> Result<()> {
                 MidropAction::Trust => confirm_midrop_trust(lang)?,
                 MidropAction::Apply => ops::apply_midrop()?,
                 MidropAction::Revert => ops::revert_midrop()?,
+            });
+            Ok(())
+        }
+        Command::IncomingExt { action } => {
+            print_log(match action {
+                IncomingAction::Status { dir } => ops::incoming_ext_status(dir)?,
+                IncomingAction::Apply(options) => {
+                    ops::apply_incoming_ext(options.dir, options.no_kill)?
+                }
+                IncomingAction::Revert(options) => {
+                    ops::revert_incoming_ext(options.dir, options.no_kill)?
+                }
             });
             Ok(())
         }

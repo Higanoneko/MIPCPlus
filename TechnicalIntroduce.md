@@ -70,6 +70,12 @@ GUI 和 TUI 将耗时操作放入后台线程，任务完成前不接收第二�
 
 手机盘首次写入前保留 `.orig.bak`，还原前核对备份和当前文件。已修改却没有原件、备份冲突或读取失败都会中止本次组合操作，避免其他文件被部分还原。全量操作可以跳过缺失或不兼容的可选组件，明确指定不可用的 `PhoneDrive` 则报错。重复应用或还原已处于目标状态的组件无需写入。
 
+### 互传接收后缀
+
+[接收后缀模块](src/patches/incoming_ext/mod.rs)同时检查 Lyra 和 HTTP 通道。6.0.2.47 的 `MiSmartShareDLL.dll` 有 21 项宽字符记录，`MiDropTransfer.dll` 有 22 项 ANSI 记录。[表项定位](src/patches/smart_share/table.rs)会检查完整字符串和唯一候选窗口。每张表至少需要 15 项。遇到重复项、多张候选表或布局不匹配时停止操作。
+
+[共享文件检查](src/patches/smart_share/mod.rs)在每次刷新时复用手机盘和接收后缀的同一份文件快照。校验时先检查首次备份中各修改位置的原值，再按文件偏移排序，并比对其余全部字节。两项功能共用 `MiSmartShareDLL.dll.orig.bak`，还原时只取回所选功能的原始字节。两个接收组件通过同一次文件事务提交。已修改的组件缺少原件时，界面会提示恢复。
+
 ### 互联地区
 
 [地区模块](src/patches/locale/mod.rs) 在 `6.0.x.y\MiSmartShare\micont_rtm.dll` 中检查唯一、以 NUL 结束的 UTF-16LE 路径 `Control Panel\International\Geo`。它将读取路径换到 `Software\MI\micont\GeoOverride`，保留文件长度和原值名 `Name`。旧版管家和独立互联沿用 `XCN` 值名。已应用旧版 `XCN` 的 6.0 需要先还原，避免两套设置叠加。
@@ -193,6 +199,7 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 ```
 
 - [控制中心集成测试](tests/control_center.rs) 从 [C# 样本](tests/fixtures/ControlCenter.cs) 生成 AnyCPU 和 x64 程序集。分别模拟含 6 项和 7 项判断的版本，检查跳过不兼容方法、重复应用、备份冲突和精确还原。样本中的方法数不是对厂商版本的假设。CLI 测试使用临时目录、`--no-kill` 和地区命令的 `--no-registry`。
+- [互传接收测试](src/patches/incoming_ext/tests.rs)覆盖乱序、重复表项、缺失原件和部分应用。[手机盘测试](src/patches/phone_drive/tests.rs)验证两项功能在四种操作顺序下的独立还原。可将 `MIPCM_INCOMING_FIXTURE` 指向原始 6.0.2.47 的 `MiSmartShare` 目录，运行[临时副本测试](docs/SettingsFeatures.md#离线复核)。
 - [互联测试](src/patches/continuity/tests.rs) 使用模拟服务和临时目录验证重试、冲突和恢复顺序。[任务身份测试](src/infra/scheduler.rs) 只构造内存中的 COM 定义。[登录自检测试](tests/logon.rs) 以离线对象验证固定脚本。测试不注册任务。
 - 单独运行 `cargo test --locked --bin MIPCPlus_GUI -- tests::native_refresh_starts_no_child_processes --ignored --exact` 可以用本机只读状态和内存窗口检查启动、手动刷新和模拟操作后的刷新。Windows Job 累计进程数会计入瞬间退出的子进程。
 - [地区测试](src/patches/locale/tests.rs) 和 [服务测试](src/infra/service.rs) 使用内存配置和模拟服务。测试包括地区切换、原值缺失、配置冲突、部分写入失败、服务原先停止及重启失败。
@@ -206,7 +213,7 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 ## 致谢
 
 - 感谢 [@LimitKnow](https://github.com/LimitKnow) 在 [PR #18](https://github.com/Higanoneko/MIPCPlus/pull/18) 中分析局域网互联服务的启动竞态，并提供修复思路和兼容性案例。
-- 感谢 [@xzl0326](https://github.com/xzl0326) 在 [Issue #20](https://github.com/Higanoneko/MIPCPlus/issues/20#issuecomment-7845261581) 中提供手机盘挂载问题的排查线索。
+- 感谢 [@xzl0326](https://github.com/xzl0326) 在 [PR #21](https://github.com/Higanoneko/MIPCPlus/pull/21) 中贡献互传接收后缀功能，并在 [Issue #20](https://github.com/Higanoneko/MIPCPlus/issues/20#issuecomment-7845261581) 中提供手机盘挂载问题的排查线索。
 - [cnbluefire 的 MiDropShellExtForWindows11 及其 Fork](https://github.com/Higanoneko/MiDropShellExtForWindows11/tree/efa8195f3978ce969ed047ddd2a809273c63f15e)提供了旧版小米互传的兼容思路及消息格式。相关说明和 MIT 许可见 [NOTICE](midrop/NOTICE.txt)。
 
 - Coolapk @Na1veMagic 提供了地区伪装的实现思路。

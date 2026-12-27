@@ -24,6 +24,7 @@
 | 手机上找不到电脑文件 | 勾选「文件服务（手机查看电脑）」，重开管家，在「设备互联 → 更多功能」里开启文件服务 | 完整版 6.0，[设置页覆盖情况](docs/SettingsFeatures.md) |
 | 想在电脑上查看手机文件 | 查看「文件服务（电脑查看手机）」的状态 | 实验性选项，面向 6.0.2.47 的组件布局。仍需文件服务组件、虚拟文件系统驱动、设备连接和手机授权，尚未验证实际挂载 |
 | 想从新版右键菜单或系统分享面板发送文件 | 在「小米互传」中核对并信任证书，再点「添加入口」 | Windows 11 x64，需安装管家或独立互联 |
+| 互传收到的文件名多了 `.1` | 在「互传接收后缀」中点「应用」，再重开管家 | 完整版 6.0，已核对 6.0.2.47 的两个接收组件 |
 | 手机复制能在电脑粘贴，反过来不行，且两端地区不同 | 在「互联地区」填写手机的两位地区代码并应用 | 完整版 6.0，不改 Windows 的国家或地区 |
 | 开机后同一局域网里找不到手机，重开管家也无效 | 先检查「局域网互联」状态，再按需修复服务启动顺序 | 管家或装有 `micont_service` 的独立互联 |
 | 手机换机后配对失效，或需要重新配对 | 「工具箱 → 重置手机配对」 | 清除当前用户的全部本地手机配对记录 |
@@ -79,6 +80,12 @@ $version = 'C:\Program Files\MI\XiaomiPCManager\6.0.2.47'
 - `--no-kill` 跳过自动关闭进程和停止服务。文件仍被占用时，请先手动关闭相关应用。
 - `locale apply --no-registry` 只修改 DLL，不写地区值。`locale revert --no-registry` 还原文件并留下现有配置。一般使用默认行为即可。
 - 完整版 6.0 修改地区时，工具会尝试停止原先正在运行的 `micont_service`，完成后恢复其运行状态。原先停止的服务不会被主动启动。
+
+### 互传接收后缀
+
+在「功能增强 → 互传接收后缀」中选择「应用」，重开管家后，新接收的 `.exe`、`.lnk` 和脚本等文件会保留原名。**打开文件前请确认发送者和文件来源。** 选择「还原」后重开管家，后续接收将恢复追加 `.1`。这项操作独立于右键发送扩展和「功能解锁」的全选操作。
+
+在命令行中运行 `incoming-ext status` 查看状态，按需运行 `incoming-ext apply` 或 `incoming-ext revert`。可用 `--dir` 指定 6.0 版本目录或其 `MiSmartShare` 子目录。两个接收通道按表项分别计数，详见[互传接收后缀与还原](docs/SettingsFeatures.md#互传接收后缀)。
 
 ### Windows 11 小米互传
 
@@ -191,6 +198,7 @@ MIPCPlus 允许在已有电脑管家时安装独立互联，也可以按相反�
 
 ## 验证范围
 
+- 在 6.0.2.47 的临时副本上验证了互传接收的 43 个表项、重复应用、与「电脑查看手机」叠加及独立还原。还原后的两个组件与原件逐字节一致。
 - 已在 6.0.2.47 的临时副本上验证 7 项控制中心判断和 9 组设置入口，包含旧补丁升级、快捷键叠加和逐字节还原。真实硬件与各项服务的可用性仍需分别确认。
 - 已在 Windows 11 实机从 MiPCM 3.0.1 迁移到 MIPCPlus 3.0.0，核对文件与文件夹右键命令的图标、系统分享入口及重复应用结果。尚未做手机端实际收发测试。
 - Rust 版本使用合成 .NET 程序集、临时文件、模拟注册表和服务验证应用、重复应用及还原。另对旧版摄像头、音频和独立互联样本做了离线测试。
@@ -205,7 +213,7 @@ MIPCPlus 允许在已有电脑管家时安装独立互联，也可以按相反�
 ## 致谢
 
 - 感谢 [@LimitKnow](https://github.com/LimitKnow) 在 [PR #18](https://github.com/Higanoneko/MIPCPlus/pull/18) 中分析局域网互联服务的启动竞态，并提供修复思路和兼容性案例。
-- 感谢 [@xzl0326](https://github.com/xzl0326) 在 [Issue #20](https://github.com/Higanoneko/MIPCPlus/issues/20#issuecomment-7845261581) 中提供手机盘挂载问题的排查线索。
+- 感谢 [@xzl0326](https://github.com/xzl0326) 在 [PR #21](https://github.com/Higanoneko/MIPCPlus/pull/21) 中贡献互传接收后缀功能，并在 [Issue #20](https://github.com/Higanoneko/MIPCPlus/issues/20#issuecomment-7845261581) 中提供手机盘挂载问题的排查线索。
 - 感谢 cnbluefire 的 [MiDropShellExtForWindows11](https://github.com/Higanoneko/MiDropShellExtForWindows11) 提供旧版互传兼容方案。相关许可见 [NOTICE](midrop/NOTICE.txt)。
 - [Gosoki / xiaomi-pcmanager-patch](https://github.com/Gosoki/xiaomi-pcmanager-patch) 为 6.0 控制中心和互联地区适配提供了思路。
 - Coolapk @Na1veMagic 提供了地区伪装的实现思路。

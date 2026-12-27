@@ -9,16 +9,6 @@
 
 两个选项都不会自动建立配对或改变共享范围。
 
-## 互传接收后缀
-
-「功能增强 · 小米互传」下方的「互传接收后缀」独立于控制中心选项，提供「应用 / 还原」两个按钮：
-
-- **应用**：把 `MiSmartShareDLL.dll` 的宽字符扩展名表（Lyra 主通道，21 项）和 `MiDropTransfer.dll` 的 ANSI 表（HTTP 通道，22 项）里每项首字符 `.` 改成 `!`，比较永远不命中，`.1` 字面量和判定流程都不动。互传接收的 `exe` 等文件因此保持原文件名。
-- **还原**：写入首次操作时保留的 `.orig.bak`，恢复扩展名拦截。
-- 两份表都是自反的单字节切换，若目标已被手工改过而没有 `.orig.bak`，第一次操作会从当前文件翻回 `.` 重建原件再写入备份；表项命中数量少于 15 项、同一项命中多处或备份与当前文件不一致时直接中止，不做部分修改。
-
-该功能只处理本地文件，仍需重开电脑管家生效。版本布局变化后应重新核对表项定位，不要沿用旧偏移。
-
 ![3.0.6 功能选择界面，使用模拟状态](../assets/MIPCPlus_Controls_3.png)
 
 图中勾选了智能跟踪拾音和会议助手。「应用所选」会保留已应用的智能跟踪拾音并应用会议助手。「还原所选」会撤销智能跟踪拾音。未勾选的两项文件服务和屏幕触控均保持原状。
@@ -52,9 +42,18 @@
 - 高级色域涉及文案，色域列表由 `get_screen_gamut` 返回。护眼模式的不同版本、快捷键布局和触控板手势使用不同控制协议。工具箱的机型分支会替换整套卡片，涉及驱动和性能设置，换机助手已有顶部入口。
 - 真实机型、地区处理、账户、相机权限、设备配对、联网状态、底层硬件支持和用户开关均沿用原逻辑。
 
+## 互传接收后缀
+
+在完整版管家 6.0 的「功能增强」中，选择「互传接收后缀 → 应用」后重开管家。新接收的 `.exe`、`.lnk`、`.ps1` 等文件会保留原名。打开可执行文件和脚本前请确认发送者和文件来源。选择「还原」后重开管家，后续接收会恢复追加 `.1` 的行为。
+
+命令行使用 `incoming-ext status` 查看状态，按需执行 `incoming-ext apply` 或 `incoming-ext revert`。三条命令都接受 `--dir` 指定管家版本目录或该版本下的 `MiSmartShare` 目录。控制中心的「应用所选」和「还原所选」只处理勾选的功能。
+
+6.0.2.47 的两个接收通道分别有 21 项和 22 项扩展名记录。状态中的 `43/43` 表示两张表里识别到的记录都已修改。两张表中有重复的扩展名。若只有部分记录已修改，且原件核对通过，可以选择「应用」补全或「还原」撤销。
+
 ## 文件与还原
 
 - 只在 6.0 版本目录中联动设置页，优先使用版本根目录的 `dist\static\js\main.js`，其次使用同版本 `MiSmartShare` 下的脚本。单独指定版本目录外的 DLL 时仅处理该 DLL。
+- 互传接收后缀和「电脑查看手机」共用 `MiSmartShareDLL.dll.orig.bak`，可按任意顺序应用和还原。接收后缀还会核对 `MiDropTransfer.dll`。若已修改的文件缺少原始备份、备份冲突或表项有歧义，工具会中止操作。请用原工具恢复原件或通过管家安装程序修复。
 - 仅预检选择涉及的文件。跨控制中心、设置页和手机盘的选择经同一次文件事务写入，写入失败时尝试回滚。设置页和鼠标快捷键共用首次生成的 `main.js.orig.bak`，可以任意顺序应用和还原。
 - 设置页补丁在原条件外添加带版本标记的括号。还原时只移除核对过的包装，保留快捷键和无关编辑。已有标记损坏、缺失原始脚本备份或条件与备份不符时停止写入。
 - 若应用前 DLL 已由其他工具修改且没有原始备份，工具不会补建假的原件。此时还原只撤销可验证的设置页修改并提示保留 DLL。
@@ -66,6 +65,8 @@ Windows 上安装 Rust、.NET Framework 的 C# 编译器和 Node.js 后，可在
 ```powershell
 $env:MIPCM_SETTINGS_FIXTURE = 'C:\Program Files\MI\XiaomiPCManager\6.0.2.47'
 $env:MIPCM_HOTKEY_FIXTURE = Join-Path $env:MIPCM_SETTINGS_FIXTURE 'dist\static\js\main.js'
+$env:MIPCM_INCOMING_FIXTURE = Join-Path $env:MIPCM_SETTINGS_FIXTURE 'MiSmartShare'
+cargo test --locked --lib real_tables_round_trip_on_temporary_copies -- --ignored
 cargo test --locked --no-default-features --features cli --test control_center -- --include-ignored
 cargo test --locked --no-default-features --features cli --lib -- --include-ignored patches::control_center::settings patches::hotkey infra::bytes
 ```
