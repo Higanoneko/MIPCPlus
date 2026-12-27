@@ -134,6 +134,56 @@ fn locates_edits_backs_up_and_round_trips() {
 }
 
 #[test]
+fn incoming_and_phone_drive_restore_independently_in_both_orders() {
+    use crate::patches::incoming_ext;
+    for incoming_first in [false, true] {
+        for restore_incoming_first in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let dir = root.path();
+            incoming_ext::tests::write_pair(dir, false);
+            let path = dir.join(TARGET_DLL);
+            let mut original = fixture();
+            original.extend(fs::read(&path).unwrap());
+            fs::write(&path, &original).unwrap();
+            let drop = dir.join(incoming_ext::DROP_DLL);
+            let original_drop = fs::read(&drop).unwrap();
+            let check = |phone, incoming| {
+                assert_eq!(current_state(&path).unwrap().state, phone);
+                assert_eq!(incoming_ext::current_state(dir).unwrap().state, incoming);
+                assert!(fs::read(backup_path(&path)).unwrap() == original);
+            };
+            if incoming_first {
+                incoming_ext::apply(dir).unwrap();
+                check(PatchState::Original, PatchState::Applied);
+                apply(&path).unwrap();
+            } else {
+                apply(&path).unwrap();
+                check(PatchState::Applied, PatchState::Original);
+                incoming_ext::apply(dir).unwrap();
+            }
+            check(PatchState::Applied, PatchState::Applied);
+            assert_eq!(apply(&path).unwrap(), PatchOutcome::AlreadyPatched);
+            assert_eq!(
+                incoming_ext::apply(dir).unwrap(),
+                PatchOutcome::AlreadyPatched
+            );
+            if restore_incoming_first {
+                incoming_ext::revert(dir).unwrap();
+                check(PatchState::Applied, PatchState::Original);
+                revert(&path).unwrap();
+            } else {
+                revert(&path).unwrap();
+                check(PatchState::Original, PatchState::Applied);
+                incoming_ext::revert(dir).unwrap();
+            }
+            check(PatchState::Original, PatchState::Original);
+            assert!(fs::read(&path).unwrap() == original);
+            assert!(fs::read(&drop).unwrap() == original_drop);
+        }
+    }
+}
+
+#[test]
 fn missing_backup_prevents_direct_and_combined_restore() {
     use crate::patches::control_center::{Selection, plan_features};
     let dir = tempfile::tempdir().unwrap();

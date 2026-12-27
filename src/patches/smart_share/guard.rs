@@ -11,8 +11,18 @@ const GUARD_LEN: usize = 6;
 pub struct Site {
     pub offset: usize,
     pub original: [u8; GUARD_LEN],
-    pub patched: [u8; GUARD_LEN],
+    patched: [u8; GUARD_LEN],
     pub applied: bool,
+}
+
+impl Site {
+    pub fn range(&self) -> std::ops::Range<usize> {
+        self.offset..self.offset + GUARD_LEN
+    }
+
+    pub fn apply(&self, data: &mut [u8]) {
+        data[self.range()].copy_from_slice(&self.patched);
+    }
 }
 
 fn read_i32(bytes: &[u8]) -> i64 {
@@ -141,9 +151,4 @@ pub fn analyze(data: &[u8]) -> Result<Site> {
         patched.len()
     );
     Ok(original.pop().or_else(|| patched.pop()).expect("唯一候选"))
-}
-
-pub fn edit_bytes(data: &mut [u8], site: &Site, apply: bool) {
-    let bytes = if apply { &site.patched } else { &site.original };
-    data[site.offset..site.offset + GUARD_LEN].copy_from_slice(bytes);
 }

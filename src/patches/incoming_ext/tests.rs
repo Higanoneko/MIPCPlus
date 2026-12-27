@@ -1,6 +1,10 @@
 use super::*;
-use crate::install::FilePlan;
-use crate::patches::smart_share::table::{EXTS, WIDE_BEFORE};
+use crate::{
+    infra::bytes,
+    install::backup_path,
+    patches::smart_share::table::{DOT, EXTS, Kind, WIDE_BEFORE},
+};
+use std::fs;
 
 /// 除表头四项外，剩余 18 项（顺序与真实表无关，定位不依赖顺序）。
 const REST: [&str; 18] = [
@@ -91,81 +95,173 @@ fn duplicated_item_is_rejected() {
 }
 
 #[test]
-fn auto_apply_flag_on_wrong_data_is_rejected() {
+fn unknown_layout_is_rejected() {
     let data = vec![0u8; 4096];
     assert!(collect(&data, Kind::Ansi).is_err());
     assert!(collect(&data, Kind::Wide).is_err());
 }
 
-fn write_pair(dir: &Path, patched: bool) {
-    std::fs::write(dir.join(SHARE_DLL), wide_table(patched, &[".m"], false)).unwrap();
-    std::fs::write(dir.join(DROP_DLL), ansi_table(patched)).unwrap();
+pub(in crate::patches) fn write_pair(dir: &Path, patched: bool) {
+    fs::write(dir.join(SHARE_DLL), wide_table(patched, &[".m"], false)).unwrap();
+    fs::write(dir.join(DROP_DLL), ansi_table(patched)).unwrap();
 }
 
 #[test]
-fn apply_and_revert_round_trip_creates_and_uses_backup() {
+fn shuffled_tables_round_trip_and_keep_the_first_backup() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path();
-    write_pair(dir, false);
-
-    let status = current_state(dir).unwrap();
-    assert_eq!(status.state, PatchState::Original);
-    assert_eq!(status.applied, 0);
-
-    let Preparation::Change(changes) = prepare_selected(dir, true).unwrap() else {
-        panic!("原始状态应用时应有改动");
-    };
-    assert_eq!(changes.len(), 2);
-    FilePlan::new(changes, ()).commit().unwrap();
-
-    let status = current_state(dir).unwrap();
-    assert_eq!(status.state, PatchState::Applied);
-    assert_eq!(status.applied, status.total);
-    assert!(install::backup_path(&dir.join(SHARE_DLL)).is_file());
-
-    let Preparation::Change(changes) = prepare_selected(dir, false).unwrap() else {
-        panic!("已应用状态还原时应有改动");
-    };
-    FilePlan::new(changes, ()).commit().unwrap();
+    let mut wide = wide_table(false, &[".m", ".wsf"], true);
+    let before_head = bytes::utf16z(".wsf");
+    wide[64..64 + before_head.len()].copy_from_slice(&before_head);
+    let ansi = ansi_table(false);
+    fs::write(dir.join(SHARE_DLL), &wide).unwrap();
+    fs::write(dir.join(DROP_DLL), &ansi).unwrap();
     assert_eq!(current_state(dir).unwrap().state, PatchState::Original);
+    assert!(revert(dir).is_err());
+    let plan = plan_apply(dir).unwrap();
+    assert_eq!(plan.outcome.changed, 2);
+    assert!(!backup_path(&dir.join(SHARE_DLL)).exists());
+    plan.commit().unwrap();
+    let status = current_state(dir).unwrap();
+    assert_eq!(status.state, PatchState::Applied, "{status:?}");
+    assert_eq!((status.applied, status.total), (43, 43));
+    assert_eq!(apply(dir).unwrap(), PatchOutcome::AlreadyPatched);
+    revert(dir).unwrap();
+    assert_eq!(current_state(dir).unwrap().state, PatchState::Original);
+    assert_eq!(plan_revert(dir).unwrap().outcome.unchanged, 2);
+    for (file, original) in [(SHARE_DLL, wide), (DROP_DLL, ansi)] {
+        let path = dir.join(file);
+        assert_eq!(fs::read(&path).unwrap(), original);
+        assert_eq!(fs::read(backup_path(&path)).unwrap(), original);
+    }
 }
 
 #[test]
-fn already_patched_files_without_backup_rebuild_original() {
+fn already_patched_files_require_the_originals() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path();
     write_pair(dir, true);
-
-    let status = current_state(dir).unwrap();
-    assert_eq!(status.state, PatchState::Applied);
-    assert!(status.note.is_some(), "应提示缺少原始备份");
-
-    let Preparation::Change(changes) = prepare_selected(dir, false).unwrap() else {
-        panic!("缺少备份时还原应重建原件");
-    };
-    FilePlan::new(changes, ()).commit().unwrap();
-    assert_eq!(current_state(dir).unwrap().state, PatchState::Original);
-    let backup = std::fs::read(install::backup_path(&dir.join(DROP_DLL))).unwrap();
-    assert_eq!(
-        collect(&backup, Kind::Ansi)
-            .unwrap()
-            .iter()
-            .filter(|e| e.applied)
-            .count(),
-        0
-    );
+    assert_eq!(current_state(dir).unwrap().state, PatchState::NeedsRecovery);
+    assert!(apply(dir).is_err());
+    assert!(revert(dir).is_err());
+    for file in [SHARE_DLL, DROP_DLL] {
+        let path = dir.join(file);
+        assert!(!backup_path(&path).exists());
+        fs::copy(&path, backup_path(&path)).unwrap();
+    }
+    assert_eq!(current_state(dir).unwrap().state, PatchState::External);
+    assert!(revert(dir).is_err());
+    assert_eq!(fs::read(dir.join(DROP_DLL)).unwrap(), ansi_table(true));
 }
 
 #[test]
-fn missing_component_is_reported_instead_of_failing() {
+fn mixed_entries_use_the_original_bytes_and_count_only_modified_files() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path();
-    std::fs::write(dir.join(DROP_DLL), ansi_table(false)).unwrap();
-
+    write_pair(dir, false);
+    apply(dir).unwrap();
+    let path = dir.join(DROP_DLL);
+    let mut partial = ansi_table(true);
+    partial[32] = DOT;
+    fs::write(&path, &partial).unwrap();
     let status = current_state(dir).unwrap();
-    assert_eq!(status.state, PatchState::Missing);
-    assert!(matches!(
-        prepare_selected(dir, true).unwrap(),
-        Preparation::Incompatible(_)
-    ));
+    assert_eq!(status.state, PatchState::Partial);
+    assert_eq!((status.applied, status.total), (42, 43));
+    let plan = plan_apply(dir).unwrap();
+    assert_eq!(
+        plan.outcome,
+        Report {
+            changed: 1,
+            unchanged: 1
+        }
+    );
+    plan.commit().unwrap();
+    assert_eq!(fs::read(&path).unwrap(), ansi_table(true));
+    fs::write(&path, &partial).unwrap();
+    revert(dir).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), ansi_table(false));
+}
+
+#[test]
+fn invalid_backup_or_a_stale_second_file_blocks_both_writes() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    write_pair(dir, false);
+    let share = dir.join(SHARE_DLL);
+    let drop = dir.join(DROP_DLL);
+    let stale = plan_apply(dir).unwrap();
+    fs::write(&drop, b"updated").unwrap();
+    assert!(stale.commit().is_err());
+    assert_eq!(fs::read(&share).unwrap(), wide_table(false, &[".m"], false));
+    fs::write(&drop, ansi_table(false)).unwrap();
+    apply(dir).unwrap();
+    let mut invalid = ansi_table(false);
+    invalid[32] = b'?';
+    fs::write(backup_path(&drop), &invalid).unwrap();
+    assert_eq!(current_state(dir).unwrap().state, PatchState::External);
+    assert!(revert(dir).is_err());
+    assert!(apply(dir).is_err());
+    assert_eq!(fs::read(&share).unwrap(), wide_table(true, &[".m"], false));
+    assert_eq!(fs::read(backup_path(&drop)).unwrap(), invalid);
+}
+
+#[test]
+fn missing_component_is_reported_before_any_write() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    let path = dir.join(DROP_DLL);
+    fs::write(&path, ansi_table(false)).unwrap();
+    assert_eq!(current_state(dir).unwrap().state, PatchState::Missing);
+    assert!(apply(dir).is_err());
+    assert!(!backup_path(&path).exists());
+}
+
+#[test]
+fn ambiguous_or_sparse_tables_are_rejected() {
+    let mut data = wide_table(false, &[".m"], false);
+    data.resize(4096, 0);
+    data.extend(wide_table(true, &[".m"], true));
+    assert!(collect(&data, Kind::Wide).is_err());
+    assert!(collect(&wide_table(false, &REST[..8], false), Kind::Wide).is_err());
+    assert!(collect(&ansi_table(false)[..130], Kind::Ansi).is_err());
+}
+
+#[test]
+#[ignore = "requires MIPCM_INCOMING_FIXTURE pointing to the original 6.0.2.47 MiSmartShare directory"]
+fn real_tables_round_trip_on_temporary_copies() {
+    use crate::{ops, patches::phone_drive};
+
+    let source = std::path::PathBuf::from(std::env::var_os("MIPCM_INCOMING_FIXTURE").unwrap());
+    let root = tempfile::tempdir().unwrap();
+    let version = root.path().join("6.0.2.47");
+    let dir = version.join("MiSmartShare");
+    fs::create_dir_all(&dir).unwrap();
+    for file in [SHARE_DLL, DROP_DLL] {
+        fs::copy(source.join(file), dir.join(file)).unwrap();
+    }
+    let share = dir.join(SHARE_DLL);
+    let before = current_state(&dir).unwrap();
+    assert_eq!(before.state, PatchState::Original, "{before:?}");
+    assert_eq!(before.total, 43);
+    ops::apply_incoming_ext(Some(version.clone()), true).unwrap();
+    let after = current_state(&dir).unwrap();
+    assert_eq!(after.state, PatchState::Applied, "{after:?}");
+    assert_eq!(after.applied, 43);
+    ops::apply_incoming_ext(Some(dir.clone()), true).unwrap();
+    assert_eq!(
+        phone_drive::current_state(&share).unwrap().state,
+        PatchState::Original
+    );
+    phone_drive::apply(&share).unwrap();
+    ops::revert_incoming_ext(Some(version), true).unwrap();
+    assert_eq!(
+        phone_drive::current_state(&share).unwrap().state,
+        PatchState::Applied
+    );
+    phone_drive::revert(&share).unwrap();
+    for file in [SHARE_DLL, DROP_DLL] {
+        let original = fs::read(source.join(file)).unwrap();
+        assert!(fs::read(dir.join(file)).unwrap() == original);
+        assert!(fs::read(backup_path(&dir.join(file))).unwrap() == original);
+    }
 }
