@@ -51,7 +51,8 @@ export component AppWindow inherits Window {
     in property <bool> midrop-revert-enabled;
     in property <string> midrop-hint;
     in property <bool> incoming-visible;
-    in property <bool> incoming-applied;
+    in property <bool> incoming-apply-enabled;
+    in property <bool> incoming-revert-enabled;
     in property <string> incoming-hint;
     in-out property <bool> device-supported: false;
     in-out property <bool> camera-supported: false;
@@ -484,17 +485,17 @@ export component AppWindow inherits Window {
                                     Button {
                                         height: 30px;
                                         width: 80px;
-                                        primary: !root.incoming-applied;
+                                        primary: root.incoming-apply-enabled;
                                         text: root.tr("btn.apply");
-                                        enabled: root.incoming-visible && !root.busy;
+                                        enabled: root.incoming-apply-enabled && !root.busy && !root.show-confirm;
                                         clicked => { root.apply-incoming(); }
                                     }
                                     Button {
                                         height: 30px;
                                         width: 80px;
-                                        primary: root.incoming-applied;
+                                        primary: !root.incoming-apply-enabled && root.incoming-revert-enabled;
                                         text: root.tr("btn.revert");
-                                        enabled: root.incoming-visible && !root.busy;
+                                        enabled: root.incoming-revert-enabled && !root.busy && !root.show-confirm;
                                         clicked => { root.revert-incoming(); }
                                     }
                                 }

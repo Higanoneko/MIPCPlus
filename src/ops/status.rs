@@ -1,6 +1,6 @@
 //! 只读探测。状态查询不负责关闭或启动任何进程。
 
-use super::hotkey_file_for_version;
+use super::{IncomingSupport, hotkey_file_for_version};
 use crate::{
     install::{self, diagnostics, xiaoai_installer},
     patches::{ai, audio, camera, device, hotkey, incoming_ext, locale},
@@ -39,8 +39,7 @@ pub struct Features {
     pub camera: bool,
     pub device: DeviceSupport,
     pub xiaoai: bool,
-    /// `None` → 当前版本没有可用的互传后缀组件；`Some(applied)` → 可操作并显示开关。
-    pub incoming: Option<bool>,
+    pub incoming: IncomingSupport,
 }
 
 impl Features {
@@ -50,15 +49,6 @@ impl Features {
         } else {
             DeviceSupport::Unavailable
         };
-        let component = install::component_dir(version);
-        let incoming = (install::is_manager_60(version)
-            && component.join(incoming_ext::SHARE_DLL).is_file()
-            && component.join(incoming_ext::DROP_DLL).is_file())
-        .then(|| {
-            incoming_ext::current_state(&component)
-                .map(|status| status.state == crate::patches::PatchState::Applied)
-                .unwrap_or(false)
-        });
         Self {
             midrop: super::MiDropSupport::Hidden,
             manager: true,
@@ -70,7 +60,7 @@ impl Features {
             camera: install::ManagerSeries::from_dir(version) == install::ManagerSeries::Legacy,
             device,
             xiaoai: false,
-            incoming,
+            incoming: IncomingSupport::Hidden,
         }
     }
 }
@@ -102,7 +92,7 @@ pub fn installation_status() -> InstallationStatus {
                 "control_center": features.control_center,
                 "device": format!("{:?}", features.device),
                 "midrop": format!("{:?}", features.midrop),
-                "incoming": features.incoming,
+                "incoming": format!("{:?}", features.incoming),
             },
             "controls": status.controls,
             "installers": status.installers.iter().map(|entry| serde_json::json!({
@@ -259,12 +249,32 @@ fn push_full_installation_status(
     push_locale_status(&component.join(locale::TARGET_DLL), out);
     if series == install::ManagerSeries::V6_0 {
         let path = version.join(crate::patches::control_center::TARGET_DLL);
-        match super::describe_control_center(&path, false) {
+        let share = super::control_center::read_share(&path);
+        let shared = share.as_ref().map(Option::as_ref);
+        match super::describe_control_center(&path, false, shared) {
             Ok((lines, choices)) => {
                 out.extend(lines);
                 *controls = choices;
             }
             Err(e) => out.push(format!("  控制中心读取失败：{e:#}")),
+        }
+        let incoming = share.and_then(|file| {
+            file.map(|file| incoming_ext::status_from_share(&component, &file))
+                .transpose()
+        });
+        match incoming {
+            Ok(Some(status)) => {
+                features.incoming = IncomingSupport::from_state(status.state);
+                if features.incoming != IncomingSupport::Hidden {
+                    out.extend(super::incoming_ext::describe_incoming(&status));
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                diagnostics::detection_error("manager.incoming", &error);
+                features.incoming = IncomingSupport::Unreadable;
+                out.push(format!("  互传接收后缀读取失败：{error:#}"));
+            }
         }
     }
     if features.camera {
@@ -281,19 +291,6 @@ fn push_full_installation_status(
         "目标文件不存在".to_string()
     };
     out.push(format!("  鼠标快捷键: {hotkey_state}"));
-    if features.incoming.is_some() {
-        let state = incoming_ext::current_state(&component)
-            .map(|status| {
-                format!(
-                    "{}（{}/{} 项保持原名）",
-                    status.state.label(),
-                    status.applied,
-                    status.total
-                )
-            })
-            .unwrap_or_else(|error| format!("读取失败：{error}"));
-        out.push(format!("  互传接收后缀：{state}"));
-    }
     out.push("  -- 音频流转广播模式 --".to_string());
     for (file, state) in audio::current_state(&component) {
         out.push(format!("     {file}: {state}"));
@@ -360,6 +357,34 @@ mod tests {
         );
         assert_eq!(features.device, DeviceSupport::Available);
         assert!(!features.camera);
+    }
+
+    #[test]
+    fn incoming_row_distinguishes_incompatible_unreadable_and_missing_components() {
+        let root = tempfile::tempdir().unwrap();
+        let component = root
+            .path()
+            .join("6.0.2.47")
+            .join(install::MISMART_SHARE_REL);
+        fs::create_dir_all(&component).unwrap();
+        let share = component.join(incoming_ext::SHARE_DLL);
+        let drop = component.join(incoming_ext::DROP_DLL);
+        let detect = || {
+            let mut lines = Vec::new();
+            let mut features = Features::default();
+            push_full_installation_status(root.path(), &mut lines, &mut features, &mut Vec::new());
+            (features.incoming, lines.join("\n"))
+        };
+        fs::write(&share, b"unknown").unwrap();
+        assert_eq!(detect().0, IncomingSupport::Hidden);
+        fs::write(&drop, b"unknown").unwrap();
+        let (incoming, lines) = detect();
+        assert_eq!(incoming, IncomingSupport::Incompatible);
+        assert!(lines.contains("互传接收后缀：版本不兼容") && !lines.contains("0/0"));
+        fs::create_dir(install::backup_path(&drop)).unwrap();
+        let (incoming, lines) = detect();
+        assert_eq!(incoming, IncomingSupport::Unreadable);
+        assert!(lines.contains("互传接收后缀读取失败"));
     }
 
     #[test]

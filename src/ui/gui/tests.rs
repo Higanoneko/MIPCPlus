@@ -176,6 +176,7 @@ fn renders_version_specific_actions_and_serializes_background_work() {
         let mut features = ops::Features {
             manager: true,
             midrop: ops::MiDropSupport::Available,
+            incoming: ops::IncomingSupport::Original,
             continuity: true,
             control_center: true,
             xiaoai: true,
@@ -255,6 +256,7 @@ fn renders_version_specific_actions_and_serializes_background_work() {
                     "    未应用 · OSD 数字锁定键通知（NumLock）",
                     "  手机盘功能解锁：未应用（0/1 项）",
                     "    未应用 · 文件服务（电脑查看手机）",
+                    "  互传接收后缀：未应用（0/43 项保持原名）",
                     "  局域网互联：启动配置 0/3 项就绪，运行中",
                     "  鼠标快捷键: 未应用",
                     "  -- 音频流转广播模式 --",
@@ -272,6 +274,12 @@ fn renders_version_specific_actions_and_serializes_background_work() {
         );
         assert!(app.get_control_center_supported());
         assert!(app.get_midrop_visible() && app.get_midrop_apply_enabled());
+        assert!(app.get_incoming_visible() && app.get_incoming_apply_enabled());
+        assert!(!app.get_incoming_revert_enabled());
+        assert_eq!(
+            app.get_incoming_hint(),
+            i18n::tr("patch.incoming.hint.original", lang)
+        );
         assert_eq!(
             app.get_midrop_action_label(),
             i18n::tr("btn.midrop.add", lang)
@@ -378,6 +386,7 @@ fn renders_version_specific_actions_and_serializes_background_work() {
         app.set_restart_continuity(false);
         app.set_logon_guard(false);
         features.midrop = ops::MiDropSupport::Migrate;
+        features.incoming = ops::IncomingSupport::Partial;
         show_status(
             &app,
             ops::InstallationStatus {
@@ -386,6 +395,7 @@ fn renders_version_specific_actions_and_serializes_background_work() {
             },
         );
         assert!(app.get_midrop_apply_enabled());
+        assert!(app.get_incoming_apply_enabled() && app.get_incoming_revert_enabled());
         assert_eq!(
             app.get_midrop_action_label(),
             i18n::tr("btn.midrop.migrate", lang)
@@ -393,6 +403,7 @@ fn renders_version_specific_actions_and_serializes_background_work() {
         assert!(!app.get_midrop_trust_enabled() && !app.get_midrop_revert_enabled());
         snapshot(&app, &format!("migrate-{name}"));
         features.midrop = ops::MiDropSupport::Restore;
+        features.incoming = ops::IncomingSupport::Applied;
         show_status(
             &app,
             ops::InstallationStatus {
@@ -405,10 +416,34 @@ fn renders_version_specific_actions_and_serializes_background_work() {
             i18n::tr("btn.midrop.remove", lang)
         );
         assert!(app.get_midrop_revert_enabled() && !app.get_midrop_apply_enabled());
+        assert!(!app.get_incoming_apply_enabled() && app.get_incoming_revert_enabled());
         assert!(!app.get_midrop_trust_enabled());
         assert!(!app.get_restart_continuity() && !app.get_logon_guard());
         snapshot(&app, &format!("restore-{name}"));
+        for incoming in [
+            ops::IncomingSupport::Incompatible,
+            ops::IncomingSupport::External,
+            ops::IncomingSupport::NeedsRecovery,
+            ops::IncomingSupport::Unreadable,
+        ] {
+            show_status(
+                &app,
+                ops::InstallationStatus {
+                    features: ops::Features {
+                        incoming,
+                        ..features
+                    },
+                    ..Default::default()
+                },
+            );
+            assert!(app.get_incoming_visible());
+            assert!(!app.get_incoming_apply_enabled() && !app.get_incoming_revert_enabled());
+            let hint = app.get_incoming_hint();
+            assert_eq!(hint, i18n::tr(incoming.hint_key(), lang));
+            assert!(!hint.is_empty() && hint != incoming.hint_key());
+        }
         features.midrop = ops::MiDropSupport::InvalidCertificate;
+        features.incoming = ops::IncomingSupport::Hidden;
         features.camera = true;
         features.control_center = false;
         show_status(
@@ -421,6 +456,7 @@ fn renders_version_specific_actions_and_serializes_background_work() {
         );
         assert!(app.get_device_supported());
         assert!(app.get_camera_supported());
+        assert!(!app.get_incoming_visible());
         assert!(
             app.get_midrop_visible()
                 && !app.get_midrop_apply_enabled()

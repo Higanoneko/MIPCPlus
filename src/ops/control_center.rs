@@ -11,13 +11,13 @@ use crate::{
             self, CheckStatus, DllUpdate, PhoneUpdate, Report, Selection, Source, Status,
         },
         phone_drive,
+        smart_share::ShareFile,
     },
 };
 use anyhow::{Result, ensure};
 use std::path::{Path, PathBuf};
 
 pub const PROC_CONTROL_CENTER: &[&str] = &["XiaomiPcManager", "XiaomiPcHost"];
-const PROC_CONTROL_CENTER_PHONE: &[&str] = &["XiaomiPcManager", "XiaomiPcHost", "MiSmartShareHost"];
 
 fn target(explicit: Option<PathBuf>) -> Result<PathBuf> {
     let path = if let Some(path) = explicit {
@@ -168,9 +168,14 @@ fn phone_status(status: phone_drive::Status) -> Status {
     }
 }
 
+pub(super) fn read_share(path: &Path) -> Result<Option<ShareFile>> {
+    share_path(path)?.map(|p| ShareFile::read(&p)).transpose()
+}
+
 pub(super) fn describe_control_center(
     path: &Path,
     show_methods: bool,
+    share: Result<Option<&ShareFile>, &anyhow::Error>,
 ) -> Result<(Vec<String>, Vec<ControlFeature>)> {
     let mut features = Vec::new();
     let dll = control_center::current_state(path)
@@ -198,20 +203,12 @@ pub(super) fn describe_control_center(
     } else {
         lines.push("  未找到对应版本的 main.js，跳过设置页功能。".into());
     }
-    let phone = share_path(path).and_then(|share| {
-        if let Some(share) = share {
-            if show_methods {
+    match share {
+        Ok(Some(file)) => {
+            if show_methods && let Some(share) = share_path(path)? {
                 lines.push(format!("手机盘：{}", share.display()));
             }
-            phone_drive::current_state(&share)
-                .map(phone_status)
-                .map(Some)
-        } else {
-            Ok(None)
-        }
-    });
-    match phone {
-        Ok(Some(status)) => {
+            let status = phone_status(phone_drive::status_from_share(file));
             collect_features(&mut features, &status, Source::PhoneDrive);
             lines.extend(describe_checks(
                 "手机盘功能解锁",
@@ -225,7 +222,7 @@ pub(super) fn describe_control_center(
         }
         Ok(None) => {}
         Err(error) => {
-            install::diagnostics::detection_error("manager.phone_drive", &error);
+            install::diagnostics::detection_error("manager.phone_drive", error);
             lines.push(format!("  手机盘组件读取失败：{error:#}"));
         }
     }
@@ -246,7 +243,8 @@ fn insert_phone_feature(features: &mut Vec<ControlFeature>, feature: ControlFeat
 pub fn control_center_status(dll: Option<PathBuf>) -> Result<Vec<String>> {
     let path = target(dll)?;
     let mut lines = vec![format!("目标：{}", path.display())];
-    let (details, _) = describe_control_center(&path, true)?;
+    let share = read_share(&path);
+    let (details, _) = describe_control_center(&path, true, share.as_ref().map(Option::as_ref))?;
     lines.extend(details);
     lines.push("驱动和性能调节随设备显示。设置页计数只表示入口条件，实际开关由用户控制。".into());
     Ok(lines)
@@ -314,7 +312,7 @@ fn update_features(
     let changed = plan.changed();
     let phone_changed = plan.outcome.phone_drive == Some(PhoneUpdate::Changed);
     let procs = if phone_changed {
-        PROC_CONTROL_CENTER_PHONE
+        super::PROC_SMART_SHARE
     } else {
         PROC_CONTROL_CENTER
     };

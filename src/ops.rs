@@ -4,6 +4,7 @@ mod continuity;
 mod control_center;
 mod diagnostics;
 mod execution;
+mod incoming_ext;
 mod midrop;
 mod pairing;
 mod product;
@@ -14,6 +15,7 @@ pub use continuity::*;
 pub use control_center::*;
 pub use diagnostics::*;
 pub use execution::{PatchOp, run_patch};
+pub use incoming_ext::*;
 pub use midrop::*;
 pub use pairing::*;
 pub use product::*;
@@ -22,7 +24,7 @@ pub use targets::*;
 
 use crate::{
     install,
-    patches::{PatchOutcome, ai, audio, camera, device, hotkey, incoming_ext, locale},
+    patches::{PatchOutcome, ai, audio, camera, device, hotkey, locale},
 };
 use anyhow::{Result, bail};
 pub use audio::BroadcastMode;
@@ -62,6 +64,7 @@ fn describe_locale(path: &Path) -> Result<Vec<String>> {
 /// 各功能在打补丁前需要关闭的进程（不含扩展名）。补丁后由用户手动重新打开。
 pub const PROC_LOCALE: &[&str] = &[crate::patches::continuity::CORE_SERVICE];
 pub const PROC_CAMERA: &[&str] = &["XiaomiPcManager"];
+pub const PROC_SMART_SHARE: &[&str] = &["XiaomiPcManager", "XiaomiPcHost", "MiSmartShareHost"];
 pub const PROC_HOTKEY: &[&str] = &["XiaomiPcManager", "XiaomiPcHost"];
 pub const PROC_AUDIO: &[&str] = &["MiPCAudio", "MiPlayCastService", "MAFSvr", "MASFvr"];
 pub const PROC_DEVICE: &[&str] = &["XiaomiPcManager"];
@@ -217,66 +220,6 @@ pub fn revert_mouse_hotkeys(dir: Option<PathBuf>, no_kill: bool) -> Result<Vec<S
     PatchOp::new(PROC_HOTKEY, no_kill).execute(hotkey::plan_revert(&path)?, |_| {
         Ok(revert_log("鼠标快捷键补丁", &path))
     })
-}
-
-// ===================== 互传接收后缀 =====================
-
-/// 两个 DLL 分别由管家主体和互传后台持有，写入前一起关闭。
-pub const PROC_INCOMING: &[&str] = &["XiaomiPcManager", "XiaomiPcHost", "MiSmartShareHost"];
-
-pub fn incoming_ext_status(dir: Option<PathBuf>) -> Result<Vec<String>> {
-    let dir = resolve_component_dir_or(dir)?;
-    let status = incoming_ext::current_state(&dir)?;
-    let mut lines = vec![format!("目标：{}", dir.display())];
-    lines.push(format!(
-        "  互传接收后缀：{}（{}/{} 项保持原名）",
-        status.state.label(),
-        status.applied,
-        status.total
-    ));
-    if let Some(note) = status.note {
-        lines.push(format!("    {note}"));
-    }
-    Ok(lines)
-}
-
-pub fn apply_incoming_ext(dir: Option<PathBuf>, no_kill: bool) -> Result<Vec<String>> {
-    let dir = resolve_component_dir_or(dir)?;
-    PatchOp::new(PROC_INCOMING, no_kill).execute(incoming_ext::plan_apply(&dir)?, |report| {
-        Ok(incoming_log(&dir, *report, true))
-    })
-}
-
-pub fn revert_incoming_ext(dir: Option<PathBuf>, no_kill: bool) -> Result<Vec<String>> {
-    let dir = resolve_component_dir_or(dir)?;
-    PatchOp::new(PROC_INCOMING, no_kill).execute(incoming_ext::plan_revert(&dir)?, |report| {
-        Ok(incoming_log(&dir, *report, false))
-    })
-}
-
-fn incoming_log(dir: &Path, report: incoming_ext::Report, apply: bool) -> Vec<String> {
-    let mut log = if report.changed == 0 {
-        vec![format!(
-            "• 互传接收后缀已是目标状态，跳过写入：{}",
-            dir.display()
-        )]
-    } else {
-        vec![
-            format!(
-                "✓ 互传接收后缀{}：{}",
-                if apply { "已应用" } else { "已还原" },
-                dir.display()
-            ),
-            format!("  改写 {} 个文件", report.changed),
-        ]
-    };
-    log.push(if apply {
-        "重开电脑管家后，互传接收的 exe 等文件保持原文件名。".into()
-    } else {
-        "已恢复扩展名拦截，互传接收的可执行文件会重新被改名。".into()
-    });
-    log.push(RESTART_HINT.into());
-    log
 }
 
 // ===================== 音频流转 =====================

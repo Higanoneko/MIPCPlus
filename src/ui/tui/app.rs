@@ -68,7 +68,7 @@ enum PatchRow {
     Locale,
     Continuity,
     Midrop(ops::MiDropSupport),
-    Incoming(bool),
+    Incoming(ops::IncomingSupport),
     ControlCenter,
     Camera,
     Hotkey,
@@ -89,8 +89,8 @@ impl PatchRow {
         if features.midrop != ops::MiDropSupport::Hidden {
             rows.push(Self::Midrop(features.midrop));
         }
-        if let Some(applied) = features.incoming {
-            rows.push(Self::Incoming(applied));
+        if features.incoming != ops::IncomingSupport::Hidden {
+            rows.push(Self::Incoming(features.incoming));
         }
         if features.camera {
             rows.push(Self::Camera);
@@ -128,14 +128,7 @@ impl PatchRow {
             PatchRow::Locale => i18n::tr("patch.locale.desc", lang),
             PatchRow::Continuity => i18n::tr("patch.continuity.desc", lang),
             PatchRow::Midrop(support) => i18n::tr(support.hint_key(), lang),
-            PatchRow::Incoming(applied) => i18n::tr(
-                if *applied {
-                    "patch.incoming.hint.applied"
-                } else {
-                    "patch.incoming.hint.original"
-                },
-                lang,
-            ),
+            PatchRow::Incoming(support) => i18n::tr(support.hint_key(), lang),
             PatchRow::ControlCenter => i18n::tr("patch.control.desc", lang),
             PatchRow::Camera => i18n::tr("patch.camera.desc", lang),
             PatchRow::Hotkey => i18n::tr("patch.hotkey.desc", lang),
@@ -151,6 +144,10 @@ impl PatchRow {
             PatchRow::Midrop(support) => support
                 .action()
                 .into_iter()
+                .map(|action| i18n::tr(action.label_key(), lang).to_owned())
+                .collect(),
+            PatchRow::Incoming(support) => support
+                .actions()
                 .map(|action| i18n::tr(action.label_key(), lang).to_owned())
                 .collect(),
             PatchRow::Audio => vec![
@@ -220,13 +217,11 @@ impl PatchRow {
                     selected: vec![false; app.controls.len()],
                 });
             }
-            (PatchRow::Incoming(_), 0) => {
-                let label = i18n::tr("gui.op.incoming.apply", lang).to_string();
-                app.start_operation(label, || ops::apply_incoming_ext(None, false));
-            }
-            (PatchRow::Incoming(_), 1) => {
-                let label = i18n::tr("gui.op.incoming.revert", lang).to_string();
-                app.start_operation(label, || ops::revert_incoming_ext(None, false));
+            (PatchRow::Incoming(support), index) => {
+                if let Some(action) = support.actions().nth(index) {
+                    let label = i18n::tr(action.operation_key(), lang).to_string();
+                    app.start_operation(label, move || action.execute(None, false));
+                }
             }
             (PatchRow::Camera, 0) => {
                 let label = i18n::tr("tui.op.camera.apply", lang).to_string();
@@ -986,6 +981,10 @@ impl App {
 
         let extra = if is_sel {
             match patch {
+                PatchRow::Incoming(_) if !labels.is_empty() => vec![Line::from(Span::styled(
+                    patch.desc(lang),
+                    theme::item_hint(),
+                ))],
                 PatchRow::Continuity => {
                     let checked = |flag| if flag { "[x]" } else { "[ ]" };
                     vec![Line::from(Span::styled(
@@ -1281,6 +1280,47 @@ mod tests {
         // ratatui 的宽字符在测试缓冲中占两个单元，后一格为空格。
         let text = screen_text(&terminal).replace(' ', "");
         assert!(text.contains("未内嵌MiDropExt"), "实际内容为 {text}");
+    }
+
+    #[test]
+    fn incoming_actions_match_the_visible_state_in_both_languages() {
+        use ops::IncomingAction::{Apply, Revert};
+        use ops::IncomingSupport::*;
+        for (support, expected) in [
+            (Original, vec![Apply]),
+            (Applied, vec![Revert]),
+            (Partial, vec![Apply, Revert]),
+            (Incompatible, vec![]),
+            (External, vec![]),
+            (NeedsRecovery, vec![]),
+            (Unreadable, vec![]),
+        ] {
+            let row = PatchRow::Incoming(support);
+            assert_eq!(support.actions().collect::<Vec<_>>(), expected);
+            for lang in [Lang::Zh, Lang::En] {
+                let mut app = App::new(lang, ops::InstallationStatus::default);
+                app.set_status(ops::InstallationStatus {
+                    features: ops::Features {
+                        midrop: ops::MiDropSupport::Available,
+                        incoming: support,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                });
+                assert!(app.rows[2] == row);
+                let labels = row.btn_labels(lang);
+                assert_eq!(labels.len(), expected.len());
+                assert_ne!(row.desc(lang), support.hint_key());
+                if expected.is_empty() {
+                    app.patch_idx = 2;
+                    app.handle_key(KeyCode::Enter);
+                    assert!(app.operation.is_none());
+                }
+            }
+        }
+        assert!(
+            !PatchRow::available(ops::Features::default()).contains(&PatchRow::Incoming(Hidden))
+        );
     }
 
     #[test]
