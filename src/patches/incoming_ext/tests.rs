@@ -1,5 +1,6 @@
 use super::*;
 use crate::install::FilePlan;
+use crate::patches::smart_share::table::{EXTS, WIDE_BEFORE};
 
 /// 除表头四项外，剩余 18 项（顺序与真实表无关，定位不依赖顺序）。
 const REST: [&str; 18] = [

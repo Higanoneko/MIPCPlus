@@ -25,6 +25,7 @@ pub(crate) mod installer_launcher;
 pub mod locale;
 pub mod midrop;
 pub mod phone_drive;
+mod smart_share;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PatchOutcome {

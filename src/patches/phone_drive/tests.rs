@@ -1,5 +1,6 @@
 use super::*;
 use crate::install::backup_path;
+use crate::patches::smart_share::guard::ANCHOR;
 use std::fs;
 
 const TEXT_RAW: usize = 0x400;
