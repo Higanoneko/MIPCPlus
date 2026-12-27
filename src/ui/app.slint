@@ -50,6 +50,9 @@ export component AppWindow inherits Window {
     in property <bool> midrop-trust-enabled;
     in property <bool> midrop-revert-enabled;
     in property <string> midrop-hint;
+    in property <bool> incoming-visible;
+    in property <bool> incoming-applied;
+    in property <string> incoming-hint;
     in-out property <bool> device-supported: false;
     in-out property <bool> camera-supported: false;
     in-out property <bool> show-confirm: false;
@@ -91,6 +94,8 @@ export component AppWindow inherits Window {
     callback request-midrop-trust();
     callback apply-midrop();
     callback revert-midrop();
+    callback apply-incoming();
+    callback revert-incoming();
     public function run-midrop() {
         if (!root.busy && !root.show-confirm) {
             if (root.midrop-trust-enabled) {
@@ -456,6 +461,42 @@ export component AppWindow inherits Window {
                                     text: root.midrop-action-label;
                                     enabled: !root.busy && !root.show-confirm;
                                     clicked => { root.run-midrop(); }
+                                }
+                            }
+
+                            if root.incoming-visible: HorizontalLayout {
+                                spacing: 7px;
+                                Text {
+                                    text: root.tr("patch.incoming");
+                                    font-size: 16px;
+                                    vertical-alignment: center;
+                                    min-width: 90px;
+                                }
+                                Text {
+                                    text: root.incoming-hint;
+                                    color: Palette.foreground.with-alpha(0.72);
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Button {
+                                        height: 30px;
+                                        width: 80px;
+                                        primary: !root.incoming-applied;
+                                        text: root.tr("btn.apply");
+                                        enabled: root.incoming-visible && !root.busy;
+                                        clicked => { root.apply-incoming(); }
+                                    }
+                                    Button {
+                                        height: 30px;
+                                        width: 80px;
+                                        primary: root.incoming-applied;
+                                        text: root.tr("btn.revert");
+                                        enabled: root.incoming-visible && !root.busy;
+                                        clicked => { root.revert-incoming(); }
+                                    }
                                 }
                             }
 

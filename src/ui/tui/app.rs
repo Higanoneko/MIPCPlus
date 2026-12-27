@@ -68,6 +68,7 @@ enum PatchRow {
     Locale,
     Continuity,
     Midrop(ops::MiDropSupport),
+    Incoming(bool),
     ControlCenter,
     Camera,
     Hotkey,
@@ -87,6 +88,9 @@ impl PatchRow {
         }
         if features.midrop != ops::MiDropSupport::Hidden {
             rows.push(Self::Midrop(features.midrop));
+        }
+        if let Some(applied) = features.incoming {
+            rows.push(Self::Incoming(applied));
         }
         if features.camera {
             rows.push(Self::Camera);
@@ -109,6 +113,7 @@ impl PatchRow {
             PatchRow::Locale => i18n::tr("patch.locale.detail", lang),
             PatchRow::Continuity => i18n::tr("patch.continuity", lang),
             PatchRow::Midrop(_) => i18n::tr("patch.midrop", lang),
+            PatchRow::Incoming(_) => i18n::tr("patch.incoming", lang),
             PatchRow::ControlCenter => i18n::tr("patch.control.detail", lang),
             PatchRow::Camera => i18n::tr("patch.camera.detail", lang),
             PatchRow::Hotkey => i18n::tr("patch.hotkey.detail", lang),
@@ -123,6 +128,14 @@ impl PatchRow {
             PatchRow::Locale => i18n::tr("patch.locale.desc", lang),
             PatchRow::Continuity => i18n::tr("patch.continuity.desc", lang),
             PatchRow::Midrop(support) => i18n::tr(support.hint_key(), lang),
+            PatchRow::Incoming(applied) => i18n::tr(
+                if *applied {
+                    "patch.incoming.hint.applied"
+                } else {
+                    "patch.incoming.hint.original"
+                },
+                lang,
+            ),
             PatchRow::ControlCenter => i18n::tr("patch.control.desc", lang),
             PatchRow::Camera => i18n::tr("patch.camera.desc", lang),
             PatchRow::Hotkey => i18n::tr("patch.hotkey.desc", lang),
@@ -206,6 +219,14 @@ impl PatchRow {
                     cursor: 0,
                     selected: vec![false; app.controls.len()],
                 });
+            }
+            (PatchRow::Incoming(_), 0) => {
+                let label = i18n::tr("gui.op.incoming.apply", lang).to_string();
+                app.start_operation(label, || ops::apply_incoming_ext(None, false));
+            }
+            (PatchRow::Incoming(_), 1) => {
+                let label = i18n::tr("gui.op.incoming.revert", lang).to_string();
+                app.start_operation(label, || ops::revert_incoming_ext(None, false));
             }
             (PatchRow::Camera, 0) => {
                 let label = i18n::tr("tui.op.camera.apply", lang).to_string();
