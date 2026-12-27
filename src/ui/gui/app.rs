@@ -102,6 +102,23 @@ fn show_status(app: &AppWindow, status: ops::InstallationStatus) {
     app.set_midrop_revert_enabled(action == Some(ops::MiDropAction::Remove));
     app.set_midrop_hint(app.invoke_tr(features.midrop.hint_key().into()));
     app.set_camera_supported(features.camera);
+    match features.incoming {
+        Some(applied) => {
+            app.set_incoming_visible(true);
+            app.set_incoming_applied(applied);
+            let key = if applied {
+                "patch.incoming.hint.applied"
+            } else {
+                "patch.incoming.hint.original"
+            };
+            app.set_incoming_hint(app.invoke_tr(key.into()));
+        }
+        None => {
+            app.set_incoming_visible(false);
+            app.set_incoming_applied(false);
+            app.set_incoming_hint(SharedString::default());
+        }
+    }
     app.set_status_text(status.lines.join("\n").into());
 }
 
@@ -353,6 +370,12 @@ fn setup_callbacks(app: &AppWindow, lang: i18n::Lang) {
     });
     app.on_apply_midrop(bind("op.midrop.apply", ops::apply_midrop));
     app.on_revert_midrop(bind("op.midrop.revert", ops::revert_midrop));
+    app.on_apply_incoming(bind("gui.op.incoming.apply", || {
+        ops::apply_incoming_ext(None, false)
+    }));
+    app.on_revert_incoming(bind("gui.op.incoming.revert", || {
+        ops::revert_incoming_ext(None, false)
+    }));
     setup_control_menu(app, lang);
     app.on_apply_camera(bind("gui.op.camera.apply", || {
         ops::apply_camera(None, false)
