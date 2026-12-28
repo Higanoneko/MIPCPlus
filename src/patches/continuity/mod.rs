@@ -4,6 +4,7 @@ mod maintenance;
 pub(crate) use maintenance::with_stopped;
 mod plan;
 mod platform;
+mod repair_dialog;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -171,7 +172,7 @@ fn status(host: &dyn Host, root: &Path) -> Result<Status> {
     let live = Inventory::read(host)?;
     let saved = state::read(root, &live)?;
     let core = live.services.get(&Member::Core);
-    let available = saved.is_some() || core.is_some_and(|s| s.config.start != Start::Disabled);
+    let mut available = saved.is_some() || core.is_some_and(|s| s.config.start != Start::Disabled);
     let mut lines = Vec::new();
     let sso = live
         .sso
@@ -218,6 +219,15 @@ fn status(host: &dyn Host, root: &Path) -> Result<Status> {
         }
     } else {
         lines.push("局域网互联：未安装 micont_service".into());
+    }
+    match repair_dialog::plan(root, None) {
+        Ok(dialog) => {
+            available |= dialog.outcome == repair_dialog::Mode::Manual;
+            if let Some(label) = dialog.outcome.label() {
+                lines.push(format!("  {label}"));
+            }
+        }
+        Err(error) => lines.push(format!("  管家服务修复：无法确认状态（{error:#}）")),
     }
     if let Some(journal) = saved {
         if journal.attempt.is_some() {

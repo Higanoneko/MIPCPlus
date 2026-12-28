@@ -141,13 +141,15 @@ struct IncomingOptions {
 
 #[derive(Subcommand)]
 enum ContinuityAction {
-    /// 只读检查服务配置和当前进程的登录状态
+    /// 只读检查服务配置、登录状态和管家服务修复提示
     Status {
         /// 安装根目录（保存服务恢复记录）
         #[arg(long)]
         dir: Option<PathBuf>,
     },
-    /// 配置延迟启动和依赖，默认重启正在运行的服务并启用当前用户登录检查
+    /// 配置延迟启动和依赖，兼容的管家服务修复改为手动确认
+    ///
+    /// 默认重启需要更新配置的运行中服务并启用当前用户登录检查。
     Apply {
         /// 安装根目录（保存服务恢复记录）
         #[arg(long)]
@@ -159,7 +161,7 @@ enum ContinuityAction {
         #[arg(long)]
         no_logon_guard: bool,
     },
-    /// 还原本工具改动的服务配置并删除对应登录检查
+    /// 还原服务配置和管家的修复倒计时，移除对应登录检查
     Revert {
         /// 原安装根目录
         #[arg(long)]

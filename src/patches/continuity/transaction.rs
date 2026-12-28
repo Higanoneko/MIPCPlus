@@ -206,7 +206,8 @@ pub(super) fn run(
         live = Inventory::read(host)?;
     }
     let state = saved.map(|s| s.state).unwrap_or_default();
-    if matches!(action, Action::Revert) && state == State::default() {
+    let dialog = repair_dialog::plan(root, Some(action)).context("检查管家服务修复提示失败")?;
+    if matches!(action, Action::Revert) && state == State::default() && !dialog.changed() {
         log.push("没有本工具需要还原的局域网互联记录。".into());
         return Ok(log);
     }
@@ -225,7 +226,13 @@ pub(super) fn run(
         );
         log.push("同名登录任务并非本次安装创建，已保留。".into());
     }
-    commit(host, root, &live, state, &plan, guard == Guard::Owned)?;
+    dialog.commit_with(|| commit(host, root, &live, state, &plan, guard == Guard::Owned))?;
+    if let Some(label) = dialog.outcome.label() {
+        log.push(label.into());
+        if dialog.changed() {
+            log.push("服务修复提示的更改将在下次启动小米电脑管家时生效。".into());
+        }
+    }
     if plan.changes.is_empty() {
         log.push("互联服务配置无需修改。".into());
     }

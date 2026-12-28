@@ -146,7 +146,7 @@ tr_table!(tr_zh, {
     // ── 补丁标签 ──
     "patch.locale" => "互联地区",
     "patch.continuity" => "局域网互联",
-    "patch.continuity.desc" => "调整服务启动顺序，修复开机后无法发现手机的问题",
+    "patch.continuity.desc" => "按依赖延迟启动服务，兼容的管家改为手动确认服务修复",
     "continuity.restart" => "本次重启服务",
     "continuity.guard" => "登录后自检",
     "op.continuity.apply" => "局域网互联 · 应用",
@@ -513,7 +513,7 @@ tr_table!(tr_en, {
     // ── 补丁标签 ──
     "patch.locale" => "Region",
     "patch.continuity" => "LAN Discovery",
-    "patch.continuity.desc" => "Start services in order to restore phone discovery after boot.",
+    "patch.continuity.desc" => "Delay service startup and require manual repair on supported PC Manager versions.",
     "continuity.restart" => "Restart services",
     "continuity.guard" => "Check at logon",
     "op.continuity.apply" => "LAN discovery · Apply",

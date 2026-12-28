@@ -126,20 +126,7 @@ pub fn resolve_component_dir_or(explicit: Option<PathBuf>) -> Result<PathBuf> {
     Ok(component)
 }
 
-/// 在给定版本目录（或直接传入的组件目录）下查找快捷键 Web 脚本 `dist/static/js/main.js`。
-///
-/// 兼容两种 6.x 目录结构：如 6.0.0.39 将 `dist` 直接放在版本根目录，而部分 6.0.x 版本放在 `MiSmartShare` 下。
-pub fn hotkey_file_for_version(version_dir: &Path) -> Option<PathBuf> {
-    let direct = version_dir.join(hotkey::TARGET_RELATIVE_PATH);
-    if direct.is_file() {
-        return Some(direct);
-    }
-    let component = install::component_dir(version_dir).join(hotkey::TARGET_RELATIVE_PATH);
-    if component.is_file() {
-        return Some(component);
-    }
-    None
-}
+pub use crate::install::manager_web_script as hotkey_file_for_version;
 
 /// 解析快捷键设置的 `main.js` 路径：显式 `--dir` 优先，否则自动探测。
 pub fn resolve_hotkey_file(explicit: Option<PathBuf>) -> Result<PathBuf> {

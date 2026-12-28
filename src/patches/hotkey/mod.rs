@@ -16,7 +16,7 @@ use anyhow::{Context, Result, bail};
 use std::path::Path;
 
 /// 相对于小米电脑管家版本目录或组件目录的目标文件。
-pub const TARGET_RELATIVE_PATH: &str = "dist/static/js/main.js";
+pub use crate::install::MANAGER_SCRIPT_REL as TARGET_RELATIVE_PATH;
 
 const MOUSE_HANDLER_PREFIX: &[u8] = b"onMouseDown:e=>{1!==e.button||";
 const MOUSE_MID_SEP: &[u8] = b"||(e.preventDefault(),";

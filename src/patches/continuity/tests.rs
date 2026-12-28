@@ -4,6 +4,8 @@ use anyhow::{bail, ensure};
 use std::cell::{Cell, RefCell};
 use transaction::run;
 
+mod repair_dialog;
+
 const APPLY: Action = Action::Apply { guard: true };
 pub(super) struct Fake {
     pub(super) services: RefCell<BTreeMap<&'static str, Snapshot>>,

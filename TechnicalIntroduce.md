@@ -94,6 +94,7 @@ GUI 和 TUI 将耗时操作放入后台线程，任务完成前不接收第二�
 3. [恢复记录](src/patches/continuity/state.rs) 写入安装根目录的 `.mipcm_continuity_services`。v3 使用 JSON 保存首次原值、最近目标值和未完成的变更，兼容读取 PR 的 v1、v2 记录。每接手一项先原子保存记录，再写服务配置。[执行器](src/patches/continuity/transaction.rs) 发生错误时反向撤销本轮修改。回滚也失败时保留记录，下次操作先核对中间值再尝试恢复。用户后续修改和未识别的任务均不覆盖。
 4. [只读诊断](src/patches/continuity/health.rs) 仅分析当前 PID 对应的最新日志，单份上限 16 MiB。无法读取、没有明确异常、随后成功登录或主动退出时，不会触发自动重启。输出只包含诊断结论。
 5. [任务适配器](src/infra/scheduler.rs) 通过 Windows Task Scheduler COM 查询、注册和移除当前用户的登录任务。操作互斥，按安装目录、用户 SID、执行内容和触发器核对。任务计划程序在用户登录 15 秒后才运行[固定自检脚本](src/patches/continuity/logon.ps1)，两次复核间隔 2 秒。新任务请求隐藏脚本窗口，任务本身在计划程序里可见。脚本使用系统 PowerShell 的完整路径，移动或删除便携版后仍能运行。`--no-logon-guard` 和 `--no-restart` 分别控制登录检查与当次重启。
+6. 管家 6.0.2.47 的 `deviceServiceDependencyCheck` 与更新提示共用 9 秒倒计时。到期时管家会自动调用 `fix_smart_share_service`，逐项重启仍在等待延迟启动的服务。应用时将服务提示改为手动确认，在两种提示切换时重新调度计时器，并阻止残留回调自动确认。旧版用户重新应用即可生效。脚本与快捷键、设置页共用 `main.js.orig.bak`，还原时逐字节核对并只恢复提示相关片段。服务或登录任务提交失败时，文件事务恢复本轮写入前的脚本。独立互联和未识别的脚本仍可单独处理服务配置。[服务提示补丁](src/patches/continuity/repair_dialog.rs)
 
 新建登录自检任务使用 `\MIPCPlus_ContinuityLogonGuard`。为兼容原有记录，工具也会按相同的用户、安装目录和执行内容核对 `\MiPCM_ContinuityLogonGuard`。两项同时存在时停止修改，避免接管不属于当前安装的任务。
 
@@ -142,7 +143,7 @@ GUI 和 TUI 将耗时操作放入后台线程，任务完成前不接收第二�
 
 应用前重新检查签名人的信任状态，验证通过才创建临时目录写入 MSIX。由 [Windows 包管理接口](src/infra/appx.rs)执行最终的包签名检查与当前用户注册。旧开发注册仅保留按目录和摘要回执清理的能力。还原不删除整机证书，不影响旧版 MiDrop Ext 或小米自带的原生菜单。
 
-MIPCPlus 3.0.8 的注册包名为 `Higanoneko.MIPCPlus.MiDropExt`，使用独立的 COM 类和菜单标识。在传统右键菜单中，扩展仅在小米原生命令覆盖整个选择时隐藏自己的入口，保留新版菜单和系统分享入口。若检测到同一发布者的 `Higanoneko.MiPCM.MiDropExt`，先注册新版，再核对新包版本与健康状态、旧包完整身份。只有检查通过才移除旧包。若清理失败，下一次迁移只需重试清理。旧开发版回执和部署互斥锁保留原名，避免两代工具并发操作。
+MIPCPlus 3.0.9 的注册包名为 `Higanoneko.MIPCPlus.MiDropExt`，使用独立的 COM 类和菜单标识。在传统右键菜单中，扩展仅在小米原生命令覆盖整个选择时隐藏自己的入口，保留新版菜单和系统分享入口。若检测到同一发布者的 `Higanoneko.MiPCM.MiDropExt`，先注册新版，再核对新包版本与健康状态、旧包完整身份。只有检查通过才移除旧包。若清理失败，下一次迁移只需重试清理。旧开发版回执和部署互斥锁保留原名，避免两代工具并发操作。
 
 ## 安装与卸载
 
@@ -201,6 +202,7 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 - [控制中心集成测试](tests/control_center.rs) 从 [C# 样本](tests/fixtures/ControlCenter.cs) 生成 AnyCPU 和 x64 程序集。分别模拟含 6 项和 7 项判断的版本，检查跳过不兼容方法、重复应用、备份冲突和精确还原。样本中的方法数不是对厂商版本的假设。CLI 测试使用临时目录、`--no-kill` 和地区命令的 `--no-registry`。
 - [互传接收测试](src/patches/incoming_ext/tests.rs)覆盖乱序、重复表项、缺失原件和部分应用。[手机盘测试](src/patches/phone_drive/tests.rs)验证两项功能在四种操作顺序下的独立还原。可将 `MIPCM_INCOMING_FIXTURE` 指向原始 6.0.2.47 的 `MiSmartShare` 目录，运行[临时副本测试](docs/SettingsFeatures.md#离线复核)。
 - [互联测试](src/patches/continuity/tests.rs) 使用模拟服务和临时目录验证重试、冲突和恢复顺序。[任务身份测试](src/infra/scheduler.rs) 只构造内存中的 COM 定义。[登录自检测试](tests/logon.rs) 以离线对象验证固定脚本。测试不注册任务。
+- 指定 `MIPCM_SETTINGS_FIXTURE` 为管家 6.0.2.47 版本目录后，运行 `cargo test --locked --lib patches::continuity::tests::repair_dialog -- --include-ignored`。Node.js 用模拟时钟检查自动确认与手动点击，对真实脚本的临时副本仅做语法检查。[服务提示测试](src/patches/continuity/tests/repair_dialog.rs)
 - 单独运行 `cargo test --locked --bin MIPCPlus_GUI -- tests::native_refresh_starts_no_child_processes --ignored --exact` 可以用本机只读状态和内存窗口检查启动、手动刷新和模拟操作后的刷新。Windows Job 累计进程数会计入瞬间退出的子进程。
 - [地区测试](src/patches/locale/tests.rs) 和 [服务测试](src/infra/service.rs) 使用内存配置和模拟服务。测试包括地区切换、原值缺失、配置冲突、部分写入失败、服务原先停止及重启失败。
 - [GUI 测试](src/ui/gui/tests.rs) 使用 Slint 软件渲染后端。设置 `MIPCM_GUI_SNAPSHOTS` 为输出目录后运行 `cargo test --locked --bin MIPCPlus_GUI` 可以保存中英文预览。[TUI 测试](src/ui/tui/app.rs) 使用内存终端，覆盖中英文换行、确认框、重复按键与工作线程退出。

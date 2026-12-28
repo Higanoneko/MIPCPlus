@@ -30,6 +30,8 @@ pub const HYPERCONNECT_NATIVE_REL: &str = r"resources\native-interconnect\win32"
 
 /// 6.0 起各功能组件迁入的子目录（相对版本目录）。
 pub const MISMART_SHARE_REL: &str = "MiSmartShare";
+/// 管家设置页、快捷键及服务提示共用的 Web 脚本。
+pub const MANAGER_SCRIPT_REL: &str = "dist/static/js/main.js";
 /// 组件目录迁移的起始版本（major, minor）。
 pub const MISMART_SHARE_MIN_VERSION: (u64, u64) = (6, 0);
 
@@ -71,6 +73,16 @@ pub fn component_dir(version_dir: &Path) -> PathBuf {
     } else {
         version_dir.to_path_buf()
     }
+}
+
+/// 6.0 的 Web 资源可能位于版本根目录或 MiSmartShare 下，优先使用版本根目录。
+pub fn manager_web_script(version_dir: &Path) -> Option<PathBuf> {
+    let direct = version_dir.join(MANAGER_SCRIPT_REL);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    let nested = component_dir(version_dir).join(MANAGER_SCRIPT_REL);
+    nested.is_file().then_some(nested)
 }
 
 /// 兼容旧名：原生互联 DLL 所在目录，语义同 [`component_dir`]。
