@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish an existing version tag using the configured Windows release runner
+        description: Publish the current version tag using the configured or fallback Windows runner
         type: boolean
         default: false
 
@@ -79,8 +79,8 @@ jobs:
 
   # No PR or regular push runs code on the signing machine.
   publish:
-    name: Publish a tagged release with the persistent signer
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' && vars.MIPCPLUS_RELEASE_RUNNER != ''
+    name: Publish a tagged release with CI signing material
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
     needs: [checks, bundle]
     runs-on: ${{ vars.MIPCPLUS_RELEASE_RUNNER || 'windows-2025' }}
     timeout-minutes: 60
@@ -91,7 +91,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Check tag and build with persistent signing material
+      - name: Check tag and build with CI or persistent signing material
         run: |
           $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
           if ($LASTEXITCODE) { throw 'Unable to read Cargo metadata.' }
@@ -104,8 +104,18 @@ jobs:
             $cert = $env:MIPCM_MIDROP_LOCAL_CERTIFICATE
             ./midrop/Build.ps1 -TargetDir $target -SignedMsix $env:MIPCM_MIDROP_PAYLOAD -PublicCertificate $cert
           } else {
-            $cert = 'D:\WorkFiles\AppSignature\Windows\MiDropExt.cer'
-            ./midrop/Build.ps1 -TargetDir $target -SelfSigned
+            $persistentSigning = 'D:\WorkFiles\AppSignature\Windows'
+            $persistentCertificate = Join-Path $persistentSigning 'MiDropExt.cer'
+            $persistentIdentity = Join-Path $persistentSigning 'MiDropExt.pfx.dpapi'
+            if ((Test-Path -LiteralPath $persistentCertificate) -and
+                (Test-Path -LiteralPath $persistentIdentity)) {
+              $cert = $persistentCertificate
+              ./midrop/Build.ps1 -TargetDir $target -SelfSigned -SigningDirectory $persistentSigning
+            } else {
+              $temporarySigning = Join-Path $env:RUNNER_TEMP "MIPCPlus-$env:GITHUB_RUN_ID-signing"
+              ./midrop/Build.ps1 -TargetDir $target -SelfSigned -InitializeSigning -SigningDirectory $temporarySigning
+              $cert = Join-Path $temporarySigning 'MiDropExt.cer'
+            }
           }
           $archives = @(Get-ChildItem "$target/releases/*/MIPCPlus_v${version}_x64.zip" -File)
           if ($archives.Count -ne 1) { throw 'Expected one verified integrated ZIP.' }
